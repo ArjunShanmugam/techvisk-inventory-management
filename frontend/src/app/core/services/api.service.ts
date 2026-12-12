@@ -1,0 +1,90 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import {
+  AdjustStockPayload,
+  AdjustStockResponse,
+  Category,
+  CreateProductPayload,
+  DashboardSummary,
+  Product,
+  ProductsPage,
+  StockMovement,
+  UpdateProductPayload,
+} from '../models/inventory.models';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = 'http://localhost:3000/api';
+
+  getDashboardSummary(): Observable<DashboardSummary> {
+    return this.http.get<DashboardSummary>(`${this.baseUrl}/dashboard/summary`);
+  }
+
+  getCategories(): Observable<Category[]> {
+    return this.http.get<Category[]>(`${this.baseUrl}/categories`);
+  }
+
+  createCategory(name: string, description?: string): Observable<Category> {
+    return this.http.post<Category>(`${this.baseUrl}/categories`, {
+      name,
+      ...(description ? { description } : {}),
+    });
+  }
+
+  deleteCategory(id: number): Observable<{ deleted: true; id: number }> {
+    return this.http.delete<{ deleted: true; id: number }>(
+      `${this.baseUrl}/categories/${id}`,
+    );
+  }
+
+  getProducts(
+    search = '',
+    limit = 20,
+    offset = 0,
+    categoryId?: number | null,
+  ): Observable<ProductsPage> {
+    let params = new HttpParams()
+      .set('search', search)
+      .set('limit', String(limit))
+      .set('offset', String(offset));
+
+    if (categoryId !== undefined && categoryId !== null) {
+      params = params.set('categoryId', String(categoryId));
+    }
+
+    return this.http.get<ProductsPage>(`${this.baseUrl}/products`, { params });
+  }
+
+  createProduct(payload: CreateProductPayload): Observable<Product> {
+    return this.http.post<Product>(`${this.baseUrl}/products`, payload);
+  }
+
+  updateProduct(
+    id: number,
+    payload: UpdateProductPayload,
+  ): Observable<Product> {
+    return this.http.patch<Product>(`${this.baseUrl}/products/${id}`, payload);
+  }
+
+  deleteProduct(id: number): Observable<{ deleted: true; id: number }> {
+    return this.http.delete<{ deleted: true; id: number }>(
+      `${this.baseUrl}/products/${id}`,
+    );
+  }
+
+  adjustStock(payload: AdjustStockPayload): Observable<AdjustStockResponse> {
+    return this.http.post<AdjustStockResponse>(
+      `${this.baseUrl}/stock/adjust`,
+      payload,
+    );
+  }
+
+  getStockMovements(limit = 50): Observable<StockMovement[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<StockMovement[]>(`${this.baseUrl}/stock/movements`, {
+      params,
+    });
+  }
+}
