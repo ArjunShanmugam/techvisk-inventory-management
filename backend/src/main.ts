@@ -10,6 +10,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: ['http://localhost:4200'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   app.useGlobalPipes(

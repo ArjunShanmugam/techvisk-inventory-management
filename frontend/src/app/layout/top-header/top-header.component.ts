@@ -1,12 +1,14 @@
 import { Component, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
+import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
 
 @Component({
   selector: 'app-top-header',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <header class="top-header">
       <div class="title-group">
@@ -28,9 +30,28 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
           />
         </div>
 
-        <div class="profile-badge" title="Static Profile Placeholder">
-          AS
-        </div>
+        <a
+          routerLink="/profile"
+          class="user-pill"
+          title="View user profile (/api/auth/me)"
+        >
+          <span class="profile-badge">{{ auth.initials() }}</span>
+          <span class="user-meta">
+            <span class="user-name">{{ auth.displayName() }}</span>
+            <span class="role-badge" [attr.data-role]="auth.activeRole()">
+              {{ auth.activeRole() }}
+            </span>
+          </span>
+        </a>
+
+        <button
+          type="button"
+          class="logout-btn"
+          title="Sign out"
+          (click)="auth.logout()"
+        >
+          Logout
+        </button>
       </div>
     </header>
   `,
@@ -93,13 +114,30 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
       border-color: var(--surface-dark);
     }
 
+    .user-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 4px 10px 4px 4px;
+      border-radius: 12px;
+      background-color: var(--surface-white);
+      border: 1px solid var(--border-card);
+      text-decoration: none;
+      color: var(--text-primary);
+      transition: border-color 0.15s ease;
+    }
+
+    .user-pill:hover {
+      border-color: var(--surface-dark);
+    }
+
     .profile-badge {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
       background-color: var(--surface-dark);
       color: var(--text-inverse);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -107,14 +145,71 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
       user-select: none;
     }
 
+    .user-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .user-name {
+      font-size: 13px;
+      font-weight: 600;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .role-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: #eef2ff;
+      color: #3730a3;
+    }
+
+    .role-badge[data-role='ADMIN'] {
+      background-color: #fff1ec;
+      color: var(--surface-orange);
+    }
+
+    .role-badge[data-role='MANAGER'] {
+      background-color: #1e1e1e;
+      color: #ffffff;
+    }
+
+    .logout-btn {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-control);
+      background-color: var(--surface-white);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .logout-btn:hover {
+      background-color: #f0f0f2;
+    }
+
     @media (max-width: 720px) {
       .search-box input {
-        width: 180px;
+        width: 160px;
+      }
+
+      .user-name {
+        display: none;
       }
     }
   `,
 })
 export class TopHeaderComponent implements OnDestroy {
+  readonly auth = inject(AuthService);
   private readonly state = inject(InventoryStateService);
   private readonly search$ = new Subject<string>();
   private readonly sub: Subscription;

@@ -12,11 +12,16 @@ import {
   StockMovement,
   UpdateProductPayload,
 } from '../models/inventory.models';
+import { UserProfile } from './auth.service';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = 'http://localhost:3000/api';
+
+  getAuthMe(): Observable<UserProfile> {
+    return this.http.get<UserProfile>(`${this.baseUrl}/auth/me`);
+  }
 
   getDashboardSummary(): Observable<DashboardSummary> {
     return this.http.get<DashboardSummary>(`${this.baseUrl}/dashboard/summary`);

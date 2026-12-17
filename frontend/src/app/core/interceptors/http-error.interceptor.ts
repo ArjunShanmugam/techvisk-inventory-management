@@ -19,6 +19,19 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
         if (err.status === 0) {
           displayMessage =
             'Cannot reach backend API at http://localhost:3000. Ensure NestJS & PostgreSQL are running.';
+        } else if (err.status === 401) {
+          displayMessage =
+            'Authentication required or session expired (401). Please sign in again.';
+        } else if (err.status === 403) {
+          const serverMsg =
+            body && typeof body === 'object' && 'message' in body
+              ? Array.isArray(body.message)
+                ? body.message.join('; ')
+                : body.message
+              : null;
+          displayMessage = serverMsg
+            ? `Forbidden (403): ${serverMsg}`
+            : 'Forbidden (403): Your role does not have permission for this action.';
         } else if (body && typeof body === 'object' && 'message' in body) {
           const msg = body.message;
           displayMessage = Array.isArray(msg)

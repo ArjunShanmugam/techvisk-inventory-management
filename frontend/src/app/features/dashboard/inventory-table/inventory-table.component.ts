@@ -2,6 +2,7 @@ import { CurrencyPipe } from '@angular/common';
 import { Component, Input, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Product } from '../../../core/models/inventory.models';
+import { AuthService } from '../../../core/services/auth.service';
 import { InventoryStateService } from '../../../core/services/inventory-state.service';
 
 @Component({
@@ -44,7 +45,7 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
             </form>
           }
 
-          @if (showAddButton) {
+          @if (showAddButton && auth.canManageCatalog()) {
             <button
               type="button"
               class="header-add-btn"
@@ -128,20 +129,25 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
                     {{ product.unitPrice | currency: 'INR' : 'symbol' : '1.2-2' }}
                   </td>
                   <td class="col-actions">
-                    <button
-                      type="button"
-                      class="action-link edit-link"
-                      (click)="state.openEditProductModal(product)"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="action-link delete-link"
-                      (click)="onDelete(product)"
-                    >
-                      Delete
-                    </button>
+                    <!-- UI hiding is for UX only; NestJS @Roles() + RolesGuard enforces RBAC on the API. -->
+                    @if (auth.canManageCatalog()) {
+                      <button
+                        type="button"
+                        class="action-link edit-link"
+                        (click)="state.openEditProductModal(product)"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (auth.canDeleteCatalog()) {
+                      <button
+                        type="button"
+                        class="action-link delete-link"
+                        (click)="onDelete(product)"
+                      >
+                        Delete
+                      </button>
+                    }
                   </td>
                 </tr>
               }
@@ -517,6 +523,7 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
 export class InventoryTableComponent {
   @Input() showAddButton = false;
 
+  readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
 
   readonly reasonTarget = signal<{ product: Product; delta: number } | null>(

@@ -4,6 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Category, Product } from '../../core/models/inventory.models';
 import { ApiService } from '../../core/services/api.service';
+import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
 import { CategorySidebarComponent } from '../dashboard/category-sidebar/category-sidebar.component';
 
@@ -137,13 +138,15 @@ interface CategoryGroup {
                             {{ product.unitPrice | currency: 'INR' : 'symbol' : '1.2-2' }}
                           </td>
                           <td class="col-actions">
-                            <button
-                              type="button"
-                              class="action-link edit-link"
-                              (click)="state.openEditProductModal(product)"
-                            >
-                              Edit
-                            </button>
+                            @if (auth.canManageCatalog()) {
+                              <button
+                                type="button"
+                                class="action-link edit-link"
+                                (click)="state.openEditProductModal(product)"
+                              >
+                                Edit
+                              </button>
+                            }
                           </td>
                         </tr>
                       }
@@ -470,6 +473,7 @@ interface CategoryGroup {
 export class CategoriesViewComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
+  readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
 
   readonly loading = signal<boolean>(false);

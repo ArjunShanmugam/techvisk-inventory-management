@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
 import { InventoryStateService } from '../../../core/services/inventory-state.service';
 
 @Component({
@@ -9,13 +10,16 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
   imports: [FormsModule],
   template: `
     <aside class="sidebar-stack">
-      <button
-        type="button"
-        class="add-product-cta"
-        (click)="state.openCreateProductModal()"
-      >
-        + Add Product
-      </button>
+      <!-- UI hiding is for UX only; NestJS @Roles() + RolesGuard enforces RBAC on the API. -->
+      @if (auth.canManageCatalog()) {
+        <button
+          type="button"
+          class="add-product-cta"
+          (click)="state.openCreateProductModal()"
+        >
+          + Add Product
+        </button>
+      }
 
       <section class="category-card">
         <div class="card-head">
@@ -23,24 +27,26 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
           <span class="cat-count">{{ state.categories().length }}</span>
         </div>
 
-        <form class="add-category-form" (ngSubmit)="onAddCategory()">
-          <input
-            type="text"
-            [(ngModel)]="newCategoryName"
-            name="categoryName"
-            placeholder="Category Name"
-            maxlength="100"
-            required
-          />
-          <button
-            type="submit"
-            class="add-cat-btn"
-            [disabled]="submitting() || !newCategoryName.trim()"
-            title="Add Category"
-          >
-            +
-          </button>
-        </form>
+        @if (auth.canManageCatalog()) {
+          <form class="add-category-form" (ngSubmit)="onAddCategory()">
+            <input
+              type="text"
+              [(ngModel)]="newCategoryName"
+              name="categoryName"
+              placeholder="Category Name"
+              maxlength="100"
+              required
+            />
+            <button
+              type="submit"
+              class="add-cat-btn"
+              [disabled]="submitting() || !newCategoryName.trim()"
+              title="Add Category"
+            >
+              +
+            </button>
+          </form>
+        }
 
         <ul class="category-list">
           @if (state.categories().length === 0) {
@@ -56,15 +62,17 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
                 >
                   {{ cat.name }}
                 </button>
-                <button
-                  type="button"
-                  class="cat-del-btn"
-                  title="Delete category"
-                  [attr.aria-label]="'Delete ' + cat.name"
-                  (click)="onDeleteCategory(cat.id)"
-                >
-                  &times;
-                </button>
+                @if (auth.canDeleteCatalog()) {
+                  <button
+                    type="button"
+                    class="cat-del-btn"
+                    title="Delete category"
+                    [attr.aria-label]="'Delete ' + cat.name"
+                    (click)="onDeleteCategory(cat.id)"
+                  >
+                    &times;
+                  </button>
+                }
               </li>
             }
           }
@@ -256,6 +264,7 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
   `,
 })
 export class CategorySidebarComponent {
+  readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
   private readonly router = inject(Router);
   readonly submitting = signal<boolean>(false);

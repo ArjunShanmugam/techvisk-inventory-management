@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Roles } from '../auth/roles.decorator';
 import { CreateProductDto } from './dto/create-product.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -19,6 +20,7 @@ export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Get()
+  @Roles('employee', 'manager', 'admin')
   findAll(
     @Query() query: QueryProductsDto,
   ): Promise<{ items: ProductRecord[]; total: number }> {
@@ -26,11 +28,13 @@ export class ProductsController {
   }
 
   @Post()
+  @Roles('manager', 'admin')
   create(@Body() dto: CreateProductDto): Promise<ProductRecord> {
     return this.productsService.create(dto);
   }
 
   @Patch(':id')
+  @Roles('manager', 'admin')
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateProductDto,
@@ -39,6 +43,7 @@ export class ProductsController {
   }
 
   @Delete(':id')
+  @Roles('admin')
   remove(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<{ deleted: true; id: number }> {
