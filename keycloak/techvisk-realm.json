@@ -1,7 +1,8 @@
 {
   "realm": "techvisk-inventory",
   "enabled": true,
-  "displayName": "Techvisk Inventory Management",
+  "displayName": "Techvisk Inventory",
+  "loginTheme": "techvisk",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
