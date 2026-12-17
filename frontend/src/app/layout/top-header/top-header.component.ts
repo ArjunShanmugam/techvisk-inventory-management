@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
+import { RealtimeInventoryService } from '../../core/services/realtime-inventory.service';
 
 @Component({
   selector: 'app-top-header',
@@ -16,6 +17,19 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
       </div>
 
       <div class="header-actions">
+        <span
+          class="realtime-pill"
+          [class.is-live]="realtime.status() === 'live'"
+          [title]="
+            realtime.status() === 'live'
+              ? 'Firebase Realtime Sync connected'
+              : 'Firebase Realtime Sync offline (HTTP mode)'
+          "
+        >
+          <span class="realtime-dot"></span>
+          {{ realtime.status() === 'live' ? 'Live' : 'Offline' }}
+        </span>
+
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="11" cy="11" r="8" />
@@ -80,6 +94,39 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
       display: flex;
       align-items: center;
       gap: 12px;
+    }
+
+    .realtime-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-card);
+      background-color: var(--surface-white);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      user-select: none;
+    }
+
+    .realtime-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: #9ca3af;
+    }
+
+    .realtime-pill.is-live {
+      color: #065f46;
+      border-color: #a7f3d0;
+      background-color: #ecfdf5;
+    }
+
+    .realtime-pill.is-live .realtime-dot {
+      background-color: #10b981;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
     }
 
     .search-box {
@@ -210,6 +257,7 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
 })
 export class TopHeaderComponent implements OnDestroy {
   readonly auth = inject(AuthService);
+  readonly realtime = inject(RealtimeInventoryService);
   private readonly state = inject(InventoryStateService);
   private readonly search$ = new Subject<string>();
   private readonly sub: Subscription;

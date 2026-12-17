@@ -1,10 +1,13 @@
 import {
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { mapPgError } from '../common/pg-error.util';
 import { DatabaseService } from '../database/database.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { RedisService } from '../redis/redis.service';
 import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { QueryMovementsDto } from './dto/query-movements.dto';
 
@@ -41,7 +44,11 @@ interface MovementRow {
 
 @Injectable()
 export class StockService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   private toMovementRecord(row: MovementRow): StockMovementRecord {
     return {
@@ -62,7 +69,7 @@ export class StockService {
 
   async adjustStock(dto: AdjustStockDto): Promise<AdjustStockResult> {
     try {
-      return await this.db.withTransaction(async (client) => {
+      const result = await this.db.withTransaction(async (client) => {
         const lockRes = await client.query<{
           id: number;
           sku: string;
@@ -128,6 +135,18 @@ export class StockService {
           }),
         };
       });
+
+      await this.redis?.invalidateProductCaches(result.product.id);
+      await this.realtime?.publishProductUpsert('STOCK_ADJUSTED', {
+        productId: result.product.id,
+        name: result.product.name,
+        currentStock: result.product.currentStock,
+        delta: result.movement.delta,
+        reason: result.movement.reason,
+        updatedAt: result.product.updatedAt,
+      });
+
+      return result;
     } catch (err) {
       const mapped = mapPgError(err);
       if (mapped) {

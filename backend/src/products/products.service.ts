@@ -2,9 +2,12 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { mapPgError } from '../common/pg-error.util';
 import { DatabaseService } from '../database/database.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { CacheStatus, RedisService } from '../redis/redis.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -35,7 +38,11 @@ interface ProductRow {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   private toRecord(row: ProductRow): ProductRecord {
     return {
@@ -59,11 +66,27 @@ export class ProductsService {
 
   async findAll(
     query: QueryProductsDto,
+    onCacheStatus?: (status: CacheStatus) => void,
   ): Promise<{ items: ProductRecord[]; total: number }> {
     const search = (query.search ?? '').trim();
     const categoryId = query.categoryId ?? null;
     const limit = query.limit ?? 20;
     const offset = query.offset ?? 0;
+    const page = Math.floor(offset / limit) + 1;
+    const cacheKey = `products:list:search=${search}:page=${page}:limit=${limit}:cat=${categoryId ?? 'all'}`;
+
+    if (this.redis) {
+      const cached = await this.redis.getJson<{
+        items: ProductRecord[];
+        total: number;
+      }>(cacheKey);
+      onCacheStatus?.(cached.status);
+      if (cached.status === 'HIT') {
+        return cached.value;
+      }
+    } else {
+      onCacheStatus?.('BYPASS');
+    }
 
     const [itemsRes, countRes] = await Promise.all([
       this.db.query<ProductRow>(
@@ -86,17 +109,60 @@ export class ProductsService {
       ),
     ]);
 
-    return {
+    const result = {
       items: itemsRes.rows.map((row) => this.toRecord(row)),
       total: countRes.rows[0]?.total ?? 0,
     };
+
+    if (this.redis) {
+      await this.redis.setJson(cacheKey, result);
+    }
+
+    return result;
+  }
+
+  async findOne(
+    id: number,
+    onCacheStatus?: (status: CacheStatus) => void,
+  ): Promise<ProductRecord> {
+    const cacheKey = `products:detail:${id}`;
+
+    if (this.redis) {
+      const cached = await this.redis.getJson<ProductRecord>(cacheKey);
+      onCacheStatus?.(cached.status);
+      if (cached.status === 'HIT') {
+        return cached.value;
+      }
+    } else {
+      onCacheStatus?.('BYPASS');
+    }
+
+    const res = await this.db.query<ProductRow>(
+      `SELECT p.id, p.sku, p.name, p.category_id, p.unit_price, p.current_stock,
+              p.created_at, p.updated_at, c.name AS category_name
+       FROM products p
+       JOIN categories c ON p.category_id = c.id
+       WHERE p.id = $1;`,
+      [id],
+    );
+
+    if (res.rowCount === 0) {
+      throw new NotFoundException(`Product #${id} not found.`);
+    }
+
+    const record = this.toRecord(res.rows[0]);
+    if (this.redis) {
+      await this.redis.setJson(cacheKey, record);
+    }
+
+    return record;
   }
 
   async create(dto: CreateProductDto): Promise<ProductRecord> {
     const initialStock = dto.initialStock ?? 0;
 
     try {
-      return await this.db.withTransaction(async (client) => {
+      const record = await this.db.withTransaction(async (client) => {
         const catRes = await client.query<{ id: number; name: string }>(
           'SELECT id, name FROM categories WHERE id = $1;',
           [dto.categoryId],
@@ -127,6 +193,16 @@ export class ProductsService {
           category_name: catRes.rows[0].name,
         });
       });
+
+      await this.redis?.invalidateProductCaches(record.id);
+      await this.realtime?.publishProductUpsert('PRODUCT_CREATED', {
+        productId: record.id,
+        name: record.name,
+        currentStock: record.currentStock,
+        updatedAt: record.updatedAt,
+      });
+
+      return record;
     } catch (err) {
       const mapped = mapPgError(err, {
         unique: `Product SKU "${dto.sku}" already exists.`,
@@ -192,7 +268,16 @@ export class ProductsService {
         throw new NotFoundException(`Product #${id} not found.`);
       }
 
-      return this.toRecord(res.rows[0]);
+      const record = this.toRecord(res.rows[0]);
+      await this.redis?.invalidateProductCaches(record.id);
+      await this.realtime?.publishProductUpsert('PRODUCT_UPDATED', {
+        productId: record.id,
+        name: record.name,
+        currentStock: record.currentStock,
+        updatedAt: record.updatedAt,
+      });
+
+      return record;
     } catch (err) {
       const mapped = mapPgError(err, {
         unique: dto.sku
@@ -215,6 +300,8 @@ export class ProductsService {
       if (res.rowCount === 0) {
         throw new NotFoundException(`Product #${id} not found.`);
       }
+      await this.redis?.invalidateProductCaches(id);
+      await this.realtime?.publishProductDeleted(id);
       return { deleted: true, id };
     } catch (err) {
       const mapped = mapPgError(err, {

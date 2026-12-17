@@ -4,11 +4,15 @@ import { CategoriesModule } from './categories/categories.module';
 import { SummaryModule } from './dashboard/summary.module';
 import { DatabaseModule } from './database/database.module';
 import { ProductsModule } from './products/products.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { RedisModule } from './redis/redis.module';
 import { StockModule } from './stock/stock.module';
 
 @Module({
   imports: [
     DatabaseModule,
+    RedisModule,
+    RealtimeModule,
     AuthModule,
     SummaryModule,
     CategoriesModule,

@@ -1,5 +1,5 @@
-import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Injectable, OnDestroy, inject, signal } from '@angular/core';
+import { Subscription, firstValueFrom } from 'rxjs';
 import {
   AdjustStockPayload,
   Category,
@@ -10,11 +10,27 @@ import {
 } from '../models/inventory.models';
 import { ApiService } from './api.service';
 import { ErrorBannerService } from './error-banner.service';
+import {
+  RealtimeInventoryService,
+  RealtimeInventoryUpdate,
+} from './realtime-inventory.service';
 
 @Injectable({ providedIn: 'root' })
-export class InventoryStateService {
+export class InventoryStateService implements OnDestroy {
   private readonly api = inject(ApiService);
   private readonly errorBanner = inject(ErrorBannerService);
+  private readonly realtime = inject(RealtimeInventoryService);
+  private readonly realtimeSub: Subscription;
+
+  constructor() {
+    this.realtimeSub = this.realtime.updates$.subscribe((event) => {
+      this.applyRealtimeUpdate(event);
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.realtimeSub.unsubscribe();
+  }
 
   readonly summary = signal<DashboardSummary>({
     totalProducts: 0,
@@ -34,11 +50,47 @@ export class InventoryStateService {
   readonly editingProduct = signal<Product | null>(null);
 
   async loadDashboardData(): Promise<void> {
+    this.realtime.connect();
     await Promise.all([
       this.refreshSummary(),
       this.refreshCategories(),
       this.refreshProducts(),
     ]);
+  }
+
+  private applyRealtimeUpdate(event: RealtimeInventoryUpdate): void {
+    const productId = Number(event.productId);
+    if (Number.isNaN(productId)) {
+      return;
+    }
+
+    if (event.type === 'PRODUCT_CREATED' || event.type === 'PRODUCT_DELETED') {
+      void Promise.all([this.refreshProducts(), this.refreshSummary()]);
+      return;
+    }
+
+    const nextStock =
+      event.currentStock !== undefined ? Number(event.currentStock) : NaN;
+    if (!Number.isNaN(nextStock)) {
+      let patched = false;
+      this.products.update((items) =>
+        items.map((item) => {
+          if (Number(item.id) !== productId) {
+            return item;
+          }
+          patched = true;
+          return {
+            ...item,
+            ...(event.name !== undefined ? { name: event.name } : {}),
+            currentStock: nextStock,
+            updatedAt: event.updatedAt ?? item.updatedAt,
+          };
+        }),
+      );
+      if (patched || event.type === 'STOCK_ADJUSTED') {
+        void this.refreshSummary();
+      }
+    }
   }
 
   async refreshSummary(): Promise<void> {

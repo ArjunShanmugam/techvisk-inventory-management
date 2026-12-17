@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { mapPgError } from '../common/pg-error.util';
 import { DatabaseService } from '../database/database.service';
+import { RedisService } from '../redis/redis.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 
 export interface CategoryRecord {
@@ -19,7 +20,10 @@ interface CategoryRow {
 
 @Injectable()
 export class CategoriesService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   private toRecord(row: CategoryRow): CategoryRecord {
     return {
@@ -46,6 +50,7 @@ export class CategoriesService {
         'INSERT INTO categories (name, description) VALUES ($1, $2) RETURNING id, name, description, created_at;',
         [dto.name, dto.description || null],
       );
+      await this.redis?.invalidateProductCaches();
       return this.toRecord(res.rows[0]);
     } catch (err) {
       const mapped = mapPgError(err, {
@@ -67,6 +72,7 @@ export class CategoriesService {
       if (res.rowCount === 0) {
         throw new NotFoundException(`Category #${id} not found.`);
       }
+      await this.redis?.invalidateProductCaches();
       return { deleted: true, id };
     } catch (err) {
       const mapped = mapPgError(err, {

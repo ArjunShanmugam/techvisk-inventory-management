@@ -1,5 +1,8 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Roles } from '../auth/roles.decorator';
+import { setCacheHeaders } from '../common/cache-headers.util';
+import { CacheStatus } from '../redis/redis.service';
 import { DashboardSummary, SummaryService } from './summary.service';
 
 @Controller('dashboard')
@@ -8,7 +11,15 @@ export class SummaryController {
 
   @Get('summary')
   @Roles('employee', 'manager', 'admin')
-  getSummary(): Promise<DashboardSummary> {
-    return this.summaryService.getSummary();
+  async getSummary(
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<DashboardSummary> {
+    const start = process.hrtime.bigint();
+    let cacheStatus: CacheStatus = 'BYPASS';
+    const summary = await this.summaryService.getSummary((status) => {
+      cacheStatus = status;
+    });
+    setCacheHeaders(res, cacheStatus, start);
+    return summary;
   }
 }
