@@ -1,29 +1,32 @@
 /* Techvisk Inventory Management — Custom Keycloak 26 Login Theme */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600&display=swap');
 
 :root {
-  --tv-canvas: #F6F6F6;
+  --tv-canvas: #F6F6F5;
   --tv-surface: #FFFFFF;
-  --tv-dark: #1E1E1E;
-  --tv-dark-hover: #333333;
-  --tv-orange: #FF4D15;
-  --tv-border: #ECECEC;
-  --tv-input-bg: #FAFAFA;
-  --tv-input-border: #D1D5DB;
-  --tv-text-primary: #1E1E1E;
-  --tv-text-secondary: #6B7280;
-  --tv-text-muted: #9CA3AF;
+  --tv-ink: #18181B;
+  --tv-ink-hover: #27272A;
+  --tv-muted: #63636B;
+  --tv-line: rgba(24, 24, 27, 0.08);
+  --tv-brand: #E8440F;
+  --tv-brand-text: #C2370A;
+  --tv-brand-hover: #A83008;
+  --tv-input-border: #D4D4D8;
   --tv-error-bg: #FEF2F2;
   --tv-error-border: #FECACA;
-  --tv-error-text: #991B1B;
+  --tv-error-text: #B42318;
 
-  --pf-v5-global--FontFamily--text: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --pf-v5-global--FontFamily--heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --pf-v5-global--Color--100: #1E1E1E;
-  --pf-v5-global--Color--200: #6B7280;
-  --pf-v5-global--primary-color--100: #1E1E1E;
-  --pf-v5-global--primary-color--200: #333333;
-  --pf-v5-global--link--Color: #FF4D15;
-  --pf-v5-global--link--Color--hover: #E03D0A;
+  --tv-font-display: 'Schibsted Grotesk', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --tv-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --pf-v5-global--FontFamily--text: var(--tv-font-sans);
+  --pf-v5-global--FontFamily--heading: var(--tv-font-display);
+  --pf-v5-global--Color--100: var(--tv-ink);
+  --pf-v5-global--Color--200: var(--tv-muted);
+  --pf-v5-global--primary-color--100: var(--tv-ink);
+  --pf-v5-global--primary-color--200: var(--tv-ink-hover);
+  --pf-v5-global--link--Color: var(--tv-ink);
+  --pf-v5-global--link--Color--hover: var(--tv-ink-hover);
 }
 
 html,
@@ -34,12 +37,15 @@ body,
   padding: 0 !important;
   background: var(--tv-canvas) !important;
   background-image: none !important;
-  color: var(--tv-text-primary) !important;
-  font-family: var(--pf-v5-global--FontFamily--text) !important;
+  color: var(--tv-ink) !important;
+  font-family: var(--tv-font-sans) !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
   min-height: 100vh !important;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Full-viewport centering */
+/* Full-viewport centering, fits 360px+ screens */
 .pf-v5-c-login {
   display: flex !important;
   align-items: center !important;
@@ -52,13 +58,12 @@ body,
   box-sizing: border-box !important;
 }
 
-/* Override PatternFly 5 grid container so card is crisp 440px */
 .pf-v5-c-login__container {
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
-  width: calc(100% - 32px) !important;
-  max-width: 440px !important;
+  width: 100% !important;
+  max-width: 400px !important;
   margin: 0 auto !important;
   padding: 0 !important;
   grid-template-columns: 1fr !important;
@@ -80,11 +85,12 @@ body,
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
-  color: var(--tv-text-primary) !important;
+  color: var(--tv-ink) !important;
+  font-family: var(--tv-font-display) !important;
   font-size: 24px !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.025em !important;
-  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em !important;
+  line-height: 28px !important;
   text-transform: none !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -92,51 +98,64 @@ body,
 
 #kc-header-wrapper::before {
   content: 'TV';
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background-color: var(--tv-orange);
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background-color: var(--tv-brand);
   color: #FFFFFF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
-  font-weight: 800;
+  font-family: var(--tv-font-sans);
+  font-size: 14px;
+  font-weight: 700;
   letter-spacing: -0.02em;
-  margin-bottom: 16px;
-  box-shadow: 0 8px 20px rgba(255, 77, 21, 0.24);
+  margin-bottom: 12px;
 }
 
-/* Main White Card */
+/* Main White Card: 400px, 32px padding, 8px radius, hairline border */
 .pf-v5-c-login__main {
   width: 100% !important;
-  max-width: 440px !important;
+  max-width: 400px !important;
   background: var(--tv-surface) !important;
-  border: 1px solid var(--tv-border) !important;
-  border-radius: 20px !important;
-  padding: 40px 36px !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.06) !important;
+  border: 1px solid var(--tv-line) !important;
+  border-radius: 8px !important;
+  padding: 32px !important;
+  box-shadow: none !important;
   box-sizing: border-box !important;
   grid-column: auto !important;
   grid-row: auto !important;
 }
 
+/* Page title inside card: visible on update-password, error, expired, etc. */
 .pf-v5-c-login__main-header {
   display: block !important;
   padding: 0 !important;
-  margin: 0 0 28px 0 !important;
+  margin: 0 0 20px 0 !important;
   border: none !important;
-  text-align: center !important;
   grid-template-columns: 1fr !important;
 }
 
 #kc-page-title {
-  font-size: 14px !important;
-  font-weight: 500 !important;
-  color: var(--tv-text-secondary) !important;
-  line-height: 1.4 !important;
+  font-family: var(--tv-font-display) !important;
+  font-size: 18px !important;
+  line-height: 24px !important;
+  font-weight: 600 !important;
+  color: var(--tv-ink) !important;
   margin: 0 !important;
+}
+
+/* Visually hide redundant subtitle on sign-in page only, keeping heading for screen readers */
+.pf-v5-c-login__main:has(#kc-form-login) .pf-v5-c-login__main-header {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
   white-space: nowrap !important;
+  border: 0 !important;
 }
 
 .pf-v5-c-login__main-body {
@@ -150,11 +169,15 @@ body,
   width: 100% !important;
 }
 
-/* Form Groups & Labels */
+/* Form Groups & Labels: 16px between fields */
 .pf-v5-c-form__group {
   width: 100% !important;
-  margin: 0 0 18px 0 !important;
+  margin: 0 0 16px 0 !important;
   display: block !important;
+}
+
+.pf-v5-c-form__group:last-of-type {
+  margin-bottom: 0 !important;
 }
 
 .pf-v5-c-form__label {
@@ -165,11 +188,11 @@ body,
 
 .pf-v5-c-form__label-text {
   font-size: 13px !important;
-  font-weight: 600 !important;
-  color: var(--tv-text-primary) !important;
+  font-weight: 500 !important;
+  color: var(--tv-ink) !important;
 }
 
-/* Strip PatternFly's default ::before/::after bottom-border lines on .pf-v5-c-form-control */
+/* Strip PatternFly bottom-border lines on .pf-v5-c-form-control */
 .pf-v5-c-form-control {
   display: block !important;
   width: 100% !important;
@@ -187,34 +210,48 @@ body,
   border: none !important;
 }
 
+/* White inputs with 1px #D4D4D8 border, 8px radius */
 .pf-v5-c-form-control > input {
   width: 100% !important;
-  height: 46px !important;
-  padding: 0 14px !important;
+  height: 42px !important;
+  padding: 0 12px !important;
+  font-family: var(--tv-font-sans) !important;
   font-size: 14px !important;
-  color: var(--tv-text-primary) !important;
-  background-color: var(--tv-input-bg) !important;
+  color: var(--tv-ink) !important;
+  background-color: #FFFFFF !important;
   border: 1px solid var(--tv-input-border) !important;
-  border-radius: 12px !important;
+  border-radius: 8px !important;
   box-sizing: border-box !important;
   box-shadow: none !important;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.12s ease;
 }
 
-.pf-v5-c-form-control > input:focus {
-  outline: none !important;
-  background-color: #FFFFFF !important;
-  border-color: var(--tv-dark) !important;
-  box-shadow: 0 0 0 3px rgba(255, 77, 21, 0.14) !important;
+.pf-v5-c-form-control > input:focus,
+.pf-v5-c-form-control > input:focus-visible,
+:focus-visible {
+  outline: 2px solid var(--tv-brand) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
 }
 
-/* Unified Password Field + Eye Toggle */
+/* Unified Password Field + Eye Toggle (no divider) */
 .pf-v5-c-input-group {
   position: relative !important;
   display: flex !important;
   align-items: center !important;
   width: 100% !important;
-  height: 46px !important;
+  height: 42px !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+.pf-v5-c-input-group::before,
+.pf-v5-c-input-group::after,
+.pf-v5-c-input-group__item::before,
+.pf-v5-c-input-group__item::after {
+  display: none !important;
+  content: none !important;
+  border: none !important;
 }
 
 .pf-v5-c-input-group__item.pf-m-fill {
@@ -223,7 +260,7 @@ body,
 }
 
 .pf-v5-c-input-group .pf-v5-c-form-control > input {
-  padding-right: 46px !important;
+  padding-right: 42px !important;
 }
 
 .pf-v5-c-input-group__item:not(.pf-m-fill) {
@@ -232,16 +269,18 @@ body,
   top: 50% !important;
   transform: translateY(-50%) !important;
   z-index: 2 !important;
+  border: none !important;
+  background: transparent !important;
 }
 
 .pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
-  width: 38px !important;
-  height: 38px !important;
+  width: 34px !important;
+  height: 34px !important;
   padding: 0 !important;
   border: none !important;
-  border-radius: 8px !important;
+  border-radius: 6px !important;
   background: transparent !important;
-  color: var(--tv-text-secondary) !important;
+  color: var(--tv-muted) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -249,16 +288,19 @@ body,
   cursor: pointer;
 }
 
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::before,
 .pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
   display: none !important;
+  content: none !important;
+  border: none !important;
 }
 
 .pf-v5-c-input-group .pf-v5-c-button.pf-m-control:hover {
-  background-color: #EFEFEF !important;
-  color: var(--tv-text-primary) !important;
+  background-color: #F4F4F5 !important;
+  color: var(--tv-ink) !important;
 }
 
-/* Primary Sign-In Button */
+/* Primary Sign-In Button: 24px above button, black #18181B, 8px radius */
 #kc-form-buttons {
   width: 100% !important;
   margin: 24px 0 0 0 !important;
@@ -268,37 +310,32 @@ body,
 .pf-v5-c-button.pf-m-primary,
 .pf-v5-c-button.pf-m-primary.pf-m-block {
   width: 100% !important;
-  height: 46px !important;
-  border-radius: 9999px !important;
+  height: 42px !important;
+  border-radius: 8px !important;
   border: none !important;
-  background-color: var(--tv-dark) !important;
+  background-color: var(--tv-brand-text) !important;
   color: #FFFFFF !important;
+  font-family: var(--tv-font-sans) !important;
   font-size: 14px !important;
   font-weight: 600 !important;
-  letter-spacing: 0.01em;
   cursor: pointer !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  transition: background-color 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.12s ease;
 }
 
 #kc-login:hover,
 .pf-v5-c-button.pf-m-primary:hover,
 .pf-v5-c-button.pf-m-primary.pf-m-block:hover {
-  background-color: var(--tv-dark-hover) !important;
-}
-
-#kc-login:active,
-.pf-v5-c-button.pf-m-primary:active {
-  transform: scale(0.99);
+  background-color: var(--tv-brand-hover) !important;
 }
 
 /* Error & Feedback Alerts */
 .pf-v5-c-alert {
-  border-radius: 12px !important;
+  border-radius: 8px !important;
   padding: 12px 14px !important;
-  margin: 0 0 18px 0 !important;
+  margin: 0 0 16px 0 !important;
   font-size: 13px !important;
 }
 
@@ -315,12 +352,11 @@ body,
 
 /* Footer Note */
 .pf-v5-c-login__container::after {
-  content: 'Secured by Keycloak \00B7  Techvisk Placement Programme';
+  content: 'Secured by Keycloak \00B7  Techvisk Inventory';
   display: block;
   margin-top: 20px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--tv-text-muted);
+  color: var(--tv-muted);
   text-align: center;
-  white-space: nowrap;
 }
