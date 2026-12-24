@@ -90,6 +90,20 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
             </svg>
             <span class="nav-label">Orders</span>
           </a>
+
+          <a
+            routerLink="/ml"
+            routerLinkActive="active"
+            class="nav-item"
+            title="Intelligence"
+            aria-label="Intelligence"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-3 3" />
+            </svg>
+            <span class="nav-label">Intelligence</span>
+          </a>
         </nav>
       </div>
 

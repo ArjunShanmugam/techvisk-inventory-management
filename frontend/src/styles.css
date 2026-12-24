@@ -568,3 +568,119 @@ th {
   overflow-x: auto;
   max-height: 280px;
 }
+
+/* ML Sidecar Bento Widgets */
+.ml-risk-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-container);
+  padding: 18px 20px;
+}
+
+.ml-risk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.ml-risk-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ml-risk-title-group h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #1E1E1E;
+}
+
+.ml-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  background: #F6F6F6;
+  color: #1E1E1E;
+  border: 1px solid #E5E7EB;
+}
+
+.ml-pill.teal {
+  background: #CCFBF1;
+  color: #0D9488;
+  border-color: #99F6E4;
+}
+
+.ml-pill.critical {
+  background: #FEE2E2;
+  color: #991B1B;
+  border-color: #FECACA;
+}
+
+.ml-pill.watch {
+  background: #FFEDD5;
+  color: #FF4D15;
+  border-color: #FED7AA;
+}
+
+.ml-risk-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.ml-risk-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: #F6F6F6;
+  border: 1px solid var(--border-card);
+}
+
+.ml-risk-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ml-sku {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1E1E1E;
+}
+
+.ml-item-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #1E1E1E;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-item-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #63636B;
+}
+
+.ml-empty {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: #F6F6F6;
+  color: #0D9488;
+  font-size: 13.5px;
+  font-weight: 500;
+}

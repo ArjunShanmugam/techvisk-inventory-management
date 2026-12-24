@@ -1,7 +1,10 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { StockMovement } from '../../core/models/inventory.models';
+import {
+  InventoryForecastItem,
+  StockMovement,
+} from '../../core/models/inventory.models';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
@@ -291,6 +294,81 @@ import { InventoryTableComponent } from './inventory-table/inventory-table.compo
               }
             </section>
           </div>
+
+          <!-- ML Stockout Watchlist Strip -->
+          <section class="ml-risk-card" aria-label="Stockout Watchlist">
+            <div class="ml-risk-header">
+              <div class="ml-risk-title-group">
+                <h2>Stockout Watchlist</h2>
+                <span class="ml-pill teal">LightGBM + Rolling Avg</span>
+                @if (forecastsDegraded()) {
+                  <span class="ml-pill watch">Cached / DB fallback</span>
+                }
+              </div>
+
+              @if (auth.canManageCatalog()) {
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  (click)="retrainModels()"
+                  [disabled]="retraining()"
+                >
+                  {{ retraining() ? 'Retraining...' : 'Retrain Models' }}
+                </button>
+              }
+            </div>
+
+            @if (retrainToast(); as toast) {
+              <div
+                class="dlq-toast"
+                [class.success]="toast.type === 'success'"
+                [class.error]="toast.type === 'error'"
+                role="status"
+              >
+                <span>{{ toast.message }}</span>
+                <button
+                  type="button"
+                  class="toast-close"
+                  aria-label="Dismiss"
+                  (click)="retrainToast.set(null)"
+                >
+                  &times;
+                </button>
+              </div>
+            }
+
+            @if (atRiskForecasts().length === 0) {
+              <div class="ml-empty">
+                All SKUs are projected healthy (&gt; 7 days of stock cover).
+              </div>
+            } @else {
+              <div class="ml-risk-strip">
+                @for (f of atRiskForecasts(); track f.productId) {
+                  <div class="ml-risk-item">
+                    <div class="ml-risk-item-top">
+                      <span class="ml-sku">{{ f.sku }}</span>
+                      <span
+                        class="ml-pill"
+                        [class.critical]="f.riskLevel === 'CRITICAL'"
+                        [class.watch]="f.riskLevel === 'WATCH'"
+                      >
+                        {{ f.riskLevel }}
+                      </span>
+                    </div>
+                    <div class="ml-item-name" [title]="f.name">{{ f.name }}</div>
+                    <div class="ml-item-meta">
+                      @if (f.daysUntilStockout !== null) {
+                        ~{{ f.daysUntilStockout }} days
+                      } @else {
+                        0 stock
+                      }
+                      &middot; Reorder {{ f.recommendedReorderQty }}
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </section>
         }
       }
     </div>
@@ -918,6 +996,21 @@ export class DashboardComponent implements OnInit {
   readonly recentMovements = signal<StockMovement[]>([]);
   readonly loadingMovements = signal(false);
   readonly movementsError = signal<string | null>(null);
+  readonly forecasts = signal<InventoryForecastItem[]>([]);
+  readonly forecastsDegraded = signal(false);
+  readonly retraining = signal(false);
+  readonly retrainToast = signal<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  readonly atRiskForecasts = computed(() =>
+    this.forecasts()
+      .filter(
+        (f) =>
+          f.riskLevel === 'CRITICAL' ||
+          f.riskLevel === 'WATCH' ||
+          (f.daysUntilStockout !== null && f.daysUntilStockout <= 7),
+      )
+      .slice(0, 6),
+  );
 
   readonly totalUnits = computed(() =>
     this.state.products().reduce((sum, p) => sum + Number(p.currentStock), 0),
@@ -983,7 +1076,42 @@ export class DashboardComponent implements OnInit {
     await Promise.all([
       this.state.loadDashboardData(),
       this.loadRecentMovements(),
+      this.loadForecasts(),
     ]);
+  }
+
+  private async loadForecasts(): Promise<void> {
+    try {
+      const res = await firstValueFrom(this.api.getMlForecasts());
+      this.forecasts.set(res.items);
+      this.forecastsDegraded.set(res.degraded);
+    } catch {
+      // Non-blocking: overview remains usable even if ML endpoint is unavailable
+    }
+  }
+
+  async retrainModels(): Promise<void> {
+    if (this.retraining()) {
+      return;
+    }
+    this.retraining.set(true);
+    this.retrainToast.set(null);
+    try {
+      const res = await firstValueFrom(this.api.retrainMlModels());
+      this.retrainToast.set({
+        type: 'success',
+        message: `Retrained ${res.productsForecasted} SKU forecasts (${res.lgbmUsed ? 'LightGBM' : 'Rolling Avg'}).`,
+      });
+      await this.loadForecasts();
+    } catch (err) {
+      this.retrainToast.set({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Failed to retrain ML models.',
+      });
+    } finally {
+      this.retraining.set(false);
+    }
   }
 
   private async loadRecentMovements(): Promise<void> {

@@ -2,12 +2,19 @@ import {
   Component,
   HostListener,
   Input,
+  OnInit,
   computed,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Product } from '../../../core/models/inventory.models';
+import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import {
+  InventoryForecastItem,
+  Product,
+} from '../../../core/models/inventory.models';
+import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { InventoryStateService } from '../../../core/services/inventory-state.service';
 import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
@@ -17,7 +24,7 @@ type SortField = 'name' | 'stock' | 'price' | 'value';
 @Component({
   selector: 'app-inventory-table',
   standalone: true,
-  imports: [InrCurrencyPipe, FormsModule],
+  imports: [InrCurrencyPipe, FormsModule, RouterLink],
   template: `
     <section class="table-card">
       <div class="table-toolbar">
@@ -215,6 +222,19 @@ type SortField = 'name' | 'stock' | 'price' | 'value';
                       <span class="status-badge low">Low stock</span>
                     } @else {
                       <span class="status-badge ok">In stock</span>
+                    }
+                    @if (forecastFor(product.id); as fc) {
+                      <a
+                        routerLink="/ml"
+                        class="ml-pill"
+                        style="margin-left: 6px; text-decoration: none;"
+                        [class.critical]="fc.riskLevel === 'CRITICAL'"
+                        [class.watch]="fc.riskLevel === 'WATCH'"
+                        [class.teal]="fc.riskLevel === 'HEALTHY'"
+                        title="View ML Stockout Forecast"
+                      >
+                        {{ fc.riskLevel }}@if (fc.daysUntilStockout !== null) { · ~{{ fc.daysUntilStockout }}d}
+                      </a>
                     }
                   </td>
                   <td [class.live-flash]="state.recentlyUpdatedProductIds().has(product.id)">
@@ -993,11 +1013,35 @@ type SortField = 'name' | 'stock' | 'price' | 'value';
     }
   `,
 })
-export class InventoryTableComponent {
+export class InventoryTableComponent implements OnInit {
   @Input() showAddButton = false;
 
+  private readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
+
+  readonly forecastMap = signal<Map<number, InventoryForecastItem>>(new Map());
+
+  ngOnInit(): void {
+    void this.loadForecasts();
+  }
+
+  private async loadForecasts(): Promise<void> {
+    try {
+      const res = await firstValueFrom(this.api.getMlForecasts());
+      const map = new Map<number, InventoryForecastItem>();
+      for (const item of res.items) {
+        map.set(item.productId, item);
+      }
+      this.forecastMap.set(map);
+    } catch {
+      // Non-blocking: table works without ML forecasts
+    }
+  }
+
+  forecastFor(productId: number): InventoryForecastItem | undefined {
+    return this.forecastMap().get(productId);
+  }
 
   readonly skeletonRows = [1, 2, 3, 4, 5];
   readonly reasonPresets = ['RESTOCK', 'SALE', 'DAMAGED', 'AUDIT'];

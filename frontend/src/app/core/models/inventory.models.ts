@@ -165,3 +165,46 @@ export interface DlqDiscardResult {
   discarded: number;
   remaining: number;
 }
+
+export type ForecastRiskLevel = 'CRITICAL' | 'WATCH' | 'HEALTHY';
+
+export interface InventoryForecastItem {
+  productId: number;
+  sku: string;
+  name: string;
+  currentStock: number;
+  reorderThreshold: number;
+  avgDailyDemand: number;
+  predicted7dDemand: number;
+  daysUntilStockout: number | null;
+  recommendedReorderQty: number;
+  riskLevel: ForecastRiskLevel;
+  modelUsed: string;
+  updatedAt: string | null;
+}
+
+export interface ForecastsResponse {
+  items: InventoryForecastItem[];
+  degraded: boolean;
+}
+
+export interface StockAnomalyRecord {
+  id: number;
+  eventId: string | null;
+  productId: number;
+  sku: string;
+  name: string;
+  movementDelta: number;
+  baselineDailyAvg: number;
+  anomalyScore: number;
+  reason: string;
+  detectedAt: string;
+}
+
+export interface RetrainResponse {
+  trained: boolean;
+  productsForecasted: number;
+  lgbmUsed: boolean;
+  isolationForestUsed: boolean;
+  lastTrainedAt: string | null;
+}

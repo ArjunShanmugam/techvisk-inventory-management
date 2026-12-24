@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import {
   DlqMessageItem,
@@ -15,6 +16,7 @@ import {
   Order,
   OrderPriority,
   Product,
+  StockAnomalyRecord,
 } from '../../core/models/inventory.models';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -30,7 +32,7 @@ interface DraftOrderLine {
 @Component({
   selector: 'app-orders',
   standalone: true,
-  imports: [AppDatePipe, InrCurrencyPipe, FormsModule],
+  imports: [AppDatePipe, InrCurrencyPipe, FormsModule, RouterLink],
   template: `
     <div class="orders-page">
       <div class="page-header">
@@ -317,6 +319,15 @@ interface DraftOrderLine {
             >
               Notifications ({{ eventFlow().notifications.length }})
             </button>
+            <button
+              type="button"
+              role="tab"
+              class="filter-tab"
+              [class.active]="activeTab() === 'anomalies'"
+              (click)="activeTab.set('anomalies')"
+            >
+              Anomalies ({{ anomalies().length }})
+            </button>
             @if (isAdmin()) {
               <button
                 type="button"
@@ -338,6 +349,9 @@ interface DraftOrderLine {
             Processed: consumer idempotency records written by InventoryConsumer and NotificationConsumer to skip duplicate deliveries (latest 20).
           } @else if (activeTab() === 'notifications') {
             Notifications: order confirmation notifications logged by NotificationConsumer after event processing (latest 20).
+          } @else if (activeTab() === 'anomalies') {
+            Stock Anomalies: unusual SKU deductions flagged asynchronously by the ML IsolationForest / Z-score consumer on <code>orders.fanout</code>.
+            <a routerLink="/ml" style="color: #FF4D15; font-weight: 600; margin-left: 6px;">Open ML Intelligence &rarr;</a>
           } @else {
             Dead Letter Queue: poison or expired messages sitting in <code>orders.dlq</code>. Admins can inspect payloads, replay back to <code>orders.exchange</code>, or discard.
           }
@@ -481,6 +495,40 @@ interface DraftOrderLine {
                 } @empty {
                   <tr>
                     <td colspan="5" class="empty-cell">No notifications logged yet.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else if (activeTab() === 'anomalies') {
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU / Product</th>
+                  <th>Delta</th>
+                  <th>Baseline Avg</th>
+                  <th>Score</th>
+                  <th>Reason</th>
+                  <th>Detected at</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of anomalies(); track a.id) {
+                  <tr>
+                    <td>
+                      <div class="mono-primary">{{ a.sku }}</div>
+                      <div class="sub-meta">{{ a.name }}</div>
+                    </td>
+                    <td class="mono-primary">{{ a.movementDelta }}</td>
+                    <td class="mono-primary">{{ a.baselineDailyAvg }} / day</td>
+                    <td>
+                      <span class="reason-badge rejected">{{ a.anomalyScore.toFixed(2) }}</span>
+                    </td>
+                    <td>{{ a.reason }}</td>
+                    <td class="sub-meta" [title]="a.detectedAt | appDate: 'full'">{{ a.detectedAt | appDate }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="empty-cell">No stock anomalies detected yet.</td>
                   </tr>
                 }
               </tbody>
@@ -1070,6 +1118,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
     items: [],
     totalCount: 0,
   });
+  readonly anomalies = signal<StockAnomalyRecord[]>([]);
 
   readonly customerName = signal('');
   readonly priority = signal<OrderPriority>('NORMAL');
@@ -1078,7 +1127,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
   readonly submitting = signal(false);
   readonly submitFeedback = signal<string | null>(null);
   readonly pageTab = signal<'orders' | 'system'>('orders');
-  readonly activeTab = signal<'outbox' | 'processed' | 'notifications' | 'dlq'>('outbox');
+  readonly activeTab = signal<'outbox' | 'processed' | 'notifications' | 'anomalies' | 'dlq'>('outbox');
   readonly dlqLoading = signal(false);
   readonly dlqBusy = signal(false);
   readonly dlqToast = signal<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -1148,12 +1197,14 @@ export class OrdersComponent implements OnInit, OnDestroy {
       this.loading.set(true);
     }
     try {
-      const [ordersList, flow] = await Promise.all([
+      const [ordersList, flow, anomalyList] = await Promise.all([
         firstValueFrom(this.api.getOrders(50)),
         firstValueFrom(this.api.getOrderEventFlowStatus(20)),
+        firstValueFrom(this.api.getMlAnomalies(50)).catch(() => [] as StockAnomalyRecord[]),
       ]);
       this.orders.set(ordersList);
       this.eventFlow.set(flow);
+      this.anomalies.set(anomalyList);
 
       if (this.isAdmin()) {
         await this.refreshDlq(true);

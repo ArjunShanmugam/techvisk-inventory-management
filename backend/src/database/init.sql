@@ -110,3 +110,29 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_outbox_events_status_created_at ON outbox_events(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_processed_events_lookup ON processed_events(event_id, consumer_name);
+
+-- ML Sidecar: Per-SKU Stockout Forecasts & Per-Product Stock Anomalies
+CREATE TABLE IF NOT EXISTS product_stock_forecasts (
+    product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+    avg_daily_demand NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    predicted_7d_demand NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    days_until_stockout NUMERIC(10, 1) NULL,
+    recommended_reorder_qty INTEGER NOT NULL DEFAULT 0,
+    risk_level VARCHAR(16) NOT NULL DEFAULT 'HEALTHY',
+    model_used VARCHAR(32) NOT NULL DEFAULT 'rolling_avg_fallback',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS stock_anomalies (
+    id SERIAL PRIMARY KEY,
+    event_id UUID NULL,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    movement_delta INTEGER NOT NULL,
+    baseline_daily_avg NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    anomaly_score NUMERIC(10, 4) NOT NULL,
+    reason TEXT NOT NULL,
+    detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (event_id, product_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_anomalies_detected_at ON stock_anomalies(detected_at DESC);

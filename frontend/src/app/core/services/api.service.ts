@@ -12,9 +12,12 @@ import {
   DlqPeekResult,
   DlqReplayResult,
   EventFlowStatus,
+  ForecastsResponse,
   Order,
   Product,
   ProductsPage,
+  RetrainResponse,
+  StockAnomalyRecord,
   StockMovement,
   UpdateProductPayload,
 } from '../models/inventory.models';
@@ -141,5 +144,21 @@ export class ApiService {
       `${this.baseUrl}/orders/dlq/discard`,
       { body: payload },
     );
+  }
+
+  getMlForecasts(): Observable<ForecastsResponse> {
+    return this.http.get<ForecastsResponse>(`${this.baseUrl}/ml/forecasts`);
+  }
+
+  getMlAnomalies(limit = 50): Observable<StockAnomalyRecord[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<StockAnomalyRecord[]>(
+      `${this.baseUrl}/ml/anomalies`,
+      { params },
+    );
+  }
+
+  retrainMlModels(): Observable<RetrainResponse> {
+    return this.http.post<RetrainResponse>(`${this.baseUrl}/ml/retrain`, {});
   }
 }
