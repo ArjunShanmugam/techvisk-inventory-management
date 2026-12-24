@@ -9,12 +9,15 @@ import {
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import {
+  DlqMessageItem,
+  DlqPeekResult,
   EventFlowStatus,
   Order,
   OrderPriority,
   Product,
 } from '../../core/models/inventory.models';
 import { ApiService } from '../../core/services/api.service';
+import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { InrCurrencyPipe } from '../../shared/pipes/inr-currency.pipe';
@@ -314,6 +317,17 @@ interface DraftOrderLine {
             >
               Notifications ({{ eventFlow().notifications.length }})
             </button>
+            @if (isAdmin()) {
+              <button
+                type="button"
+                role="tab"
+                class="filter-tab dlq-tab"
+                [class.active]="activeTab() === 'dlq'"
+                (click)="activeTab.set('dlq')"
+              >
+                Dead Letter Queue ({{ dlqState().totalCount }})
+              </button>
+            }
           </div>
         </div>
 
@@ -322,10 +336,58 @@ interface DraftOrderLine {
             Outbox: rows written transactionally with each order and published to RabbitMQ by OutboxPublisherService (latest 20).
           } @else if (activeTab() === 'processed') {
             Processed: consumer idempotency records written by InventoryConsumer and NotificationConsumer to skip duplicate deliveries (latest 20).
-          } @else {
+          } @else if (activeTab() === 'notifications') {
             Notifications: order confirmation notifications logged by NotificationConsumer after event processing (latest 20).
+          } @else {
+            Dead Letter Queue: poison or expired messages sitting in <code>orders.dlq</code>. Admins can inspect payloads, replay back to <code>orders.exchange</code>, or discard.
           }
         </p>
+
+        @if (activeTab() === 'dlq' && isAdmin()) {
+          <div class="dlq-toolbar">
+            <div class="dlq-toolbar-meta">
+              <span class="card-tag">Queue: orders.dlq</span>
+              <span class="sub-meta">{{ dlqState().totalCount }} message(s) in queue</span>
+            </div>
+            <div class="dlq-toolbar-actions">
+              <button
+                type="button"
+                class="btn-secondary"
+                (click)="refreshDlq()"
+                [disabled]="dlqLoading() || dlqBusy()"
+              >
+                {{ dlqLoading() ? 'Refreshing...' : 'Refresh' }}
+              </button>
+              <button
+                type="button"
+                class="btn-primary"
+                (click)="replayAllDlq()"
+                [disabled]="dlqState().totalCount === 0 || dlqBusy()"
+              >
+                {{ dlqBusy() ? 'Working...' : 'Replay All' }}
+              </button>
+            </div>
+          </div>
+
+          @if (dlqToast(); as toast) {
+            <div
+              class="dlq-toast"
+              [class.error]="toast.type === 'error'"
+              [class.success]="toast.type === 'success'"
+              role="status"
+            >
+              <span>{{ toast.message }}</span>
+              <button
+                type="button"
+                class="toast-close"
+                aria-label="Dismiss message"
+                (click)="dlqToast.set(null)"
+              >
+                &times;
+              </button>
+            </div>
+          }
+        }
 
         <div class="table-wrap">
           @if (activeTab() === 'outbox') {
@@ -391,7 +453,7 @@ interface DraftOrderLine {
                 }
               </tbody>
             </table>
-          } @else {
+          } @else if (activeTab() === 'notifications') {
             <table>
               <thead>
                 <tr>
@@ -419,6 +481,105 @@ interface DraftOrderLine {
                 } @empty {
                   <tr>
                     <td colspan="5" class="empty-cell">No notifications logged yet.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else if (activeTab() === 'dlq' && isAdmin()) {
+            <table>
+              <thead>
+                <tr>
+                  <th>Event ID / Order #</th>
+                  <th>Routing Key</th>
+                  <th>Retries</th>
+                  <th>Reason</th>
+                  <th>Payload</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (msg of dlqState().items; track msg.index + '-' + (msg.eventId || msg.messageId || 'msg')) {
+                  <tr>
+                    <td>
+                      <div class="mono-primary">
+                        {{ (msg.eventId || msg.messageId || 'N/A').slice(0, 12) }}@if ((msg.eventId || msg.messageId || '').length > 12) {&hellip;}
+                      </div>
+                      @if (dlqOrderNumber(msg); as orderNo) {
+                        <div class="sub-meta">
+                          {{ orderNo }}
+                          @if (dlqOrderTotal(msg) !== null) {
+                            <span> &middot; {{ dlqOrderTotal(msg)! | inrCurrency }}</span>
+                          }
+                        </div>
+                      }
+                      @if (msg.enqueuedAt) {
+                        <div class="sub-meta" [title]="msg.enqueuedAt | appDate: 'full'">
+                          {{ msg.enqueuedAt | appDate }}
+                        </div>
+                      }
+                    </td>
+                    <td>
+                      <span class="mono-primary">{{ msg.originalRoutingKey }}</span>
+                      @if (msg.lastError) {
+                        <div class="dlq-last-error" [title]="msg.lastError">
+                          {{ msg.lastError }}
+                        </div>
+                      }
+                    </td>
+                    <td>
+                      <span class="retry-pill">{{ msg.retryCount }} / 3</span>
+                    </td>
+                    <td>
+                      <span
+                        class="reason-badge"
+                        [class.expired]="msg.reason === 'expired'"
+                        [class.rejected]="msg.reason === 'rejected'"
+                      >
+                        {{ msg.reason || 'unknown' }}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        (click)="togglePayload(msg.index)"
+                      >
+                        {{ isPayloadExpanded(msg.index) ? 'Hide JSON' : 'View JSON' }}
+                      </button>
+                    </td>
+                    <td>
+                      <div class="dlq-row-actions">
+                        <button
+                          type="button"
+                          class="btn-dlq-replay"
+                          (click)="replayDlqMessage(msg)"
+                          [disabled]="dlqBusy() || !(msg.eventId || msg.messageId)"
+                        >
+                          Replay
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-dlq-discard"
+                          (click)="discardDlqMessage(msg)"
+                          [disabled]="dlqBusy() || !(msg.eventId || msg.messageId)"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  @if (isPayloadExpanded(msg.index)) {
+                    <tr class="payload-row">
+                      <td colspan="6">
+                        <pre class="json-viewer">{{ formatJson(msg.payload) }}</pre>
+                      </td>
+                    </tr>
+                  }
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="empty-cell">
+                      Dead Letter Queue (orders.dlq) is empty.
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -891,7 +1052,12 @@ interface DraftOrderLine {
 })
 export class OrdersComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
+  private readonly authService = inject(AuthService);
   private readonly state = inject(InventoryStateService);
+
+  readonly isAdmin = computed(() =>
+    this.authService.roles().includes('admin'),
+  );
 
   readonly products = signal<Product[]>([]);
   readonly orders = signal<Order[]>([]);
@@ -899,6 +1065,10 @@ export class OrdersComponent implements OnInit, OnDestroy {
     outboxEvents: [],
     processedEvents: [],
     notifications: [],
+  });
+  readonly dlqState = signal<DlqPeekResult>({
+    items: [],
+    totalCount: 0,
   });
 
   readonly customerName = signal('');
@@ -908,7 +1078,11 @@ export class OrdersComponent implements OnInit, OnDestroy {
   readonly submitting = signal(false);
   readonly submitFeedback = signal<string | null>(null);
   readonly pageTab = signal<'orders' | 'system'>('orders');
-  readonly activeTab = signal<'outbox' | 'processed' | 'notifications'>('outbox');
+  readonly activeTab = signal<'outbox' | 'processed' | 'notifications' | 'dlq'>('outbox');
+  readonly dlqLoading = signal(false);
+  readonly dlqBusy = signal(false);
+  readonly dlqToast = signal<{ type: 'success' | 'error'; message: string } | null>(null);
+  readonly expandedPayloadIndices = signal<Set<number>>(new Set());
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private submitInFlight = false;
@@ -980,10 +1154,172 @@ export class OrdersComponent implements OnInit, OnDestroy {
       ]);
       this.orders.set(ordersList);
       this.eventFlow.set(flow);
+
+      if (this.isAdmin()) {
+        await this.refreshDlq(true);
+      }
     } finally {
       if (!silent) {
         this.loading.set(false);
       }
+    }
+  }
+
+  async refreshDlq(silent = false): Promise<void> {
+    if (!this.isAdmin()) {
+      return;
+    }
+    if (!silent) {
+      this.dlqLoading.set(true);
+    }
+    try {
+      const res = await firstValueFrom(this.api.getDlqMessages(50));
+      this.dlqState.set(res);
+    } catch (err) {
+      if (!silent) {
+        this.dlqToast.set({
+          type: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Failed to inspect Dead Letter Queue.',
+        });
+      }
+    } finally {
+      if (!silent) {
+        this.dlqLoading.set(false);
+      }
+    }
+  }
+
+  togglePayload(index: number): void {
+    this.expandedPayloadIndices.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+  }
+
+  isPayloadExpanded(index: number): boolean {
+    return this.expandedPayloadIndices().has(index);
+  }
+
+  formatJson(payload: unknown): string {
+    try {
+      return JSON.stringify(payload, null, 2);
+    } catch {
+      return String(payload);
+    }
+  }
+
+  dlqOrderNumber(msg: DlqMessageItem): string | null {
+    if (
+      msg.payload &&
+      typeof msg.payload === 'object' &&
+      'data' in msg.payload
+    ) {
+      const data = (msg.payload as { data?: { orderNumber?: unknown } }).data;
+      if (data && typeof data.orderNumber === 'string') {
+        return data.orderNumber;
+      }
+    }
+    return null;
+  }
+
+  dlqOrderTotal(msg: DlqMessageItem): number | null {
+    if (
+      msg.payload &&
+      typeof msg.payload === 'object' &&
+      'data' in msg.payload
+    ) {
+      const data = (msg.payload as { data?: { totalAmount?: unknown } }).data;
+      if (data && typeof data.totalAmount === 'number') {
+        return data.totalAmount;
+      }
+    }
+    return null;
+  }
+
+  async replayDlqMessage(msg: DlqMessageItem): Promise<void> {
+    const eventId = msg.eventId ?? msg.messageId;
+    if (!eventId || this.dlqBusy()) {
+      return;
+    }
+    this.dlqBusy.set(true);
+    this.dlqToast.set(null);
+    try {
+      const res = await firstValueFrom(this.api.replayDlq({ eventId }));
+      this.expandedPayloadIndices.set(new Set());
+      this.dlqToast.set({
+        type: 'success',
+        message: `Replayed ${res.replayed} message(s) to orders.exchange. ${res.remaining} remaining in DLQ.`,
+      });
+      await this.refreshAll(true);
+    } catch (err) {
+      this.dlqToast.set({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Failed to replay DLQ message.',
+      });
+    } finally {
+      this.dlqBusy.set(false);
+    }
+  }
+
+  async replayAllDlq(): Promise<void> {
+    if (this.dlqBusy() || this.dlqState().totalCount === 0) {
+      return;
+    }
+    this.dlqBusy.set(true);
+    this.dlqToast.set(null);
+    try {
+      const res = await firstValueFrom(
+        this.api.replayDlq({ replayAll: true }),
+      );
+      this.expandedPayloadIndices.set(new Set());
+      this.dlqToast.set({
+        type: 'success',
+        message: `Replayed ${res.replayed} message(s) back to orders.exchange. ${res.remaining} remaining in DLQ.`,
+      });
+      await this.refreshAll(true);
+    } catch (err) {
+      this.dlqToast.set({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Failed to replay DLQ messages.',
+      });
+    } finally {
+      this.dlqBusy.set(false);
+    }
+  }
+
+  async discardDlqMessage(msg: DlqMessageItem): Promise<void> {
+    const eventId = msg.eventId ?? msg.messageId;
+    if (!eventId || this.dlqBusy()) {
+      return;
+    }
+    this.dlqBusy.set(true);
+    this.dlqToast.set(null);
+    try {
+      const res = await firstValueFrom(this.api.discardDlq({ eventId }));
+      this.expandedPayloadIndices.set(new Set());
+      this.dlqToast.set({
+        type: 'success',
+        message: `Discarded ${res.discarded} message(s) from orders.dlq. ${res.remaining} remaining.`,
+      });
+      await this.refreshAll(true);
+    } catch (err) {
+      this.dlqToast.set({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Failed to discard DLQ message.',
+      });
+    } finally {
+      this.dlqBusy.set(false);
     }
   }
 

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -10,7 +11,14 @@ import {
   Query,
 } from '@nestjs/common';
 import { Roles } from '../auth/roles.decorator';
+import {
+  DlqDiscardResult,
+  DlqPeekResult,
+  DlqReplayResult,
+  RabbitMqService,
+} from '../messaging/rabbitmq.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { DiscardDlqDto, ReplayDlqDto } from './dto/dlq.dto';
 import {
   EventFlowStatus,
   OrderRecord,
@@ -19,7 +27,10 @@ import {
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly rabbitMq: RabbitMqService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -42,6 +53,27 @@ export class OrdersController {
     return this.ordersService.getEventFlowStatus(
       Number.isFinite(parsed) ? parsed : 20,
     );
+  }
+
+  @Get('dlq')
+  @Roles('admin')
+  peekDlq(@Query('limit') limit?: string): Promise<DlqPeekResult> {
+    const parsed = limit ? Number(limit) : 50;
+    return this.rabbitMq.peekDlq(Number.isFinite(parsed) ? parsed : 50);
+  }
+
+  @Post('dlq/replay')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin')
+  replayDlq(@Body() dto: ReplayDlqDto): Promise<DlqReplayResult> {
+    return this.rabbitMq.replayDlq(dto);
+  }
+
+  @Delete('dlq/discard')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin')
+  discardDlq(@Body() dto: DiscardDlqDto): Promise<DlqDiscardResult> {
+    return this.rabbitMq.discardDlq(dto);
   }
 
   @Get(':id')

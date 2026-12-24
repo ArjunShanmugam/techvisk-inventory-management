@@ -138,3 +138,30 @@ export interface EventFlowStatus {
   processedEvents: ProcessedEvent[];
   notifications: OrderNotification[];
 }
+
+export interface DlqMessageItem {
+  index: number;
+  messageId: string | null;
+  eventId: string | null;
+  originalRoutingKey: string;
+  retryCount: number;
+  reason: string;
+  lastError: string | null;
+  payload: unknown;
+  enqueuedAt: string | null;
+}
+
+export interface DlqPeekResult {
+  items: DlqMessageItem[];
+  totalCount: number;
+}
+
+export interface DlqReplayResult {
+  replayed: number;
+  remaining: number;
+}
+
+export interface DlqDiscardResult {
+  discarded: number;
+  remaining: number;
+}

@@ -8,6 +8,9 @@ import {
   CreateOrderPayload,
   CreateProductPayload,
   DashboardSummary,
+  DlqDiscardResult,
+  DlqPeekResult,
+  DlqReplayResult,
   EventFlowStatus,
   Order,
   Product,
@@ -110,6 +113,33 @@ export class ApiService {
     return this.http.get<EventFlowStatus>(
       `${this.baseUrl}/orders/events/status`,
       { params },
+    );
+  }
+
+  getDlqMessages(limit = 50): Observable<DlqPeekResult> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<DlqPeekResult>(`${this.baseUrl}/orders/dlq`, {
+      params,
+    });
+  }
+
+  replayDlq(payload: {
+    eventId?: string;
+    replayAll?: boolean;
+  }): Observable<DlqReplayResult> {
+    return this.http.post<DlqReplayResult>(
+      `${this.baseUrl}/orders/dlq/replay`,
+      payload,
+    );
+  }
+
+  discardDlq(payload: {
+    eventId?: string;
+    discardAll?: boolean;
+  }): Observable<DlqDiscardResult> {
+    return this.http.delete<DlqDiscardResult>(
+      `${this.baseUrl}/orders/dlq/discard`,
+      { body: payload },
     );
   }
 }

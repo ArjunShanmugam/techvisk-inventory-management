@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import * as amqp from 'amqplib';
 import type { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
@@ -26,6 +28,7 @@ import {
   ORDERS_URGENT_HEADERS_QUEUE,
   ORDER_PLACED_ROUTING_KEY,
   ORDER_PLACED_TOPIC_PATTERN,
+  getOrderPlacedRoutingKey,
 } from './messaging.constants';
 
 export type QueueMessageHandler = (
@@ -45,6 +48,33 @@ export interface PublishOptions {
 export interface ConsumeOptions {
   consumerTag?: string;
   prefetch?: number;
+}
+
+export interface DlqMessageItem {
+  index: number;
+  messageId: string | null;
+  eventId: string | null;
+  originalRoutingKey: string;
+  retryCount: number;
+  reason: string;
+  lastError: string | null;
+  payload: unknown;
+  enqueuedAt: string | null;
+}
+
+export interface DlqPeekResult {
+  items: DlqMessageItem[];
+  totalCount: number;
+}
+
+export interface DlqReplayResult {
+  replayed: number;
+  remaining: number;
+}
+
+export interface DlqDiscardResult {
+  discarded: number;
+  remaining: number;
 }
 
 interface ConsumerRegistration {
@@ -460,6 +490,340 @@ export class RabbitMqService implements OnModuleInit, OnModuleDestroy {
         `[${consumerName}] Exhausted ${maxRetries} retries (${errMsg}). Routing message to DLQ (${ORDERS_DLQ}).`,
       );
       ch.nack(msg, false, false);
+    }
+  }
+
+  private parseMessagePayload(msg: amqp.Message): unknown {
+    const raw = msg.content.toString('utf8');
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return { raw };
+    }
+  }
+
+  private extractEventId(msg: amqp.Message, payload: unknown): string | null {
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      'eventId' in payload &&
+      typeof (payload as { eventId?: unknown }).eventId === 'string'
+    ) {
+      return (payload as { eventId: string }).eventId;
+    }
+    return msg.properties.messageId ?? null;
+  }
+
+  private extractOriginalRoutingKey(
+    msg: amqp.Message,
+    payload: unknown,
+  ): string {
+    const headers = msg.properties.headers ?? {};
+    const explicit = headers['x-original-routing-key'];
+    if (typeof explicit === 'string' && explicit.trim().length > 0) {
+      return explicit.trim();
+    }
+
+    const xDeath = headers['x-death'];
+    if (Array.isArray(xDeath)) {
+      for (const entry of xDeath) {
+        if (entry && typeof entry === 'object') {
+          const routingKeys = entry['routing-keys'];
+          if (Array.isArray(routingKeys) && typeof routingKeys[0] === 'string') {
+            if (routingKeys[0].startsWith(ORDER_PLACED_ROUTING_KEY)) {
+              return routingKeys[0];
+            }
+          }
+        }
+      }
+      const firstKeys = xDeath[0]?.['routing-keys'];
+      if (Array.isArray(firstKeys) && typeof firstKeys[0] === 'string') {
+        return firstKeys[0];
+      }
+    }
+
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      'data' in payload &&
+      (payload as { data?: { priority?: string } }).data?.priority
+    ) {
+      return getOrderPlacedRoutingKey(
+        (payload as { data: { priority?: string } }).data.priority,
+      );
+    }
+
+    return ORDER_PLACED_ROUTING_KEY;
+  }
+
+  private extractEnqueuedAt(msg: amqp.Message): string | null {
+    const headers = msg.properties.headers ?? {};
+    const xDeath = headers['x-death'];
+    if (Array.isArray(xDeath) && xDeath[0] && typeof xDeath[0] === 'object') {
+      const timeVal: unknown = xDeath[0].time;
+      if (timeVal instanceof Date) {
+        return timeVal.toISOString();
+      }
+      if (
+        timeVal &&
+        typeof timeVal === 'object' &&
+        'value' in timeVal &&
+        typeof (timeVal as { value?: unknown }).value === 'number'
+      ) {
+        return new Date(
+          (timeVal as { value: number }).value * 1000,
+        ).toISOString();
+      }
+      if (typeof timeVal === 'number') {
+        return new Date(timeVal * 1000).toISOString();
+      }
+    }
+    if (typeof msg.properties.timestamp === 'number') {
+      return new Date(msg.properties.timestamp * 1000).toISOString();
+    }
+    return null;
+  }
+
+  private parseDlqMessage(msg: amqp.Message, index: number): DlqMessageItem {
+    const payload = this.parseMessagePayload(msg);
+    const headers = msg.properties.headers ?? {};
+    const eventId = this.extractEventId(msg, payload);
+    const xDeath = headers['x-death'];
+    const firstDeath =
+      Array.isArray(xDeath) && xDeath[0] && typeof xDeath[0] === 'object'
+        ? xDeath[0]
+        : undefined;
+
+    const reason =
+      typeof firstDeath?.reason === 'string' ? firstDeath.reason : 'unknown';
+
+    const headerError = headers['x-last-error'];
+    const payloadError =
+      payload &&
+      typeof payload === 'object' &&
+      'lastError' in payload &&
+      typeof (payload as { lastError?: unknown }).lastError === 'string'
+        ? (payload as { lastError: string }).lastError
+        : null;
+
+    return {
+      index,
+      messageId: msg.properties.messageId ?? eventId,
+      eventId,
+      originalRoutingKey: this.extractOriginalRoutingKey(msg, payload),
+      retryCount: Number(headers['x-retry-count'] ?? 0) || 0,
+      reason,
+      lastError:
+        typeof headerError === 'string' ? headerError : payloadError,
+      payload,
+      enqueuedAt: this.extractEnqueuedAt(msg),
+    };
+  }
+
+  async peekDlq(limit = 50): Promise<DlqPeekResult> {
+    if (!this.connection) {
+      throw new ServiceUnavailableException('RabbitMQ is not connected.');
+    }
+
+    const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 200);
+    const ch = await this.connection.createChannel();
+    const peeked: amqp.GetMessage[] = [];
+
+    try {
+      const queueInfo = await ch.checkQueue(ORDERS_DLQ);
+      while (peeked.length < safeLimit) {
+        const msg = await ch.get(ORDERS_DLQ, { noAck: false });
+        if (!msg) {
+          break;
+        }
+        peeked.push(msg);
+      }
+
+      const items = peeked.map((msg, idx) => this.parseDlqMessage(msg, idx));
+      return {
+        items,
+        totalCount: queueInfo.messageCount,
+      };
+    } finally {
+      for (const msg of peeked) {
+        try {
+          ch.nack(msg, false, true);
+        } catch {
+          // Ignore nack errors if channel is already closing
+        }
+      }
+      try {
+        await ch.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  async replayDlq(options: {
+    eventId?: string;
+    replayAll?: boolean;
+  }): Promise<DlqReplayResult> {
+    const { eventId, replayAll } = options;
+    if (!replayAll && !eventId) {
+      throw new BadRequestException(
+        'Provide either eventId or replayAll: true.',
+      );
+    }
+    if (!this.connection || !this.publishChannel) {
+      throw new ServiceUnavailableException('RabbitMQ is not connected.');
+    }
+
+    const ch = await this.connection.createChannel();
+    const toRequeue: amqp.GetMessage[] = [];
+    let replayed = 0;
+
+    try {
+      const queueInfo = await ch.checkQueue(ORDERS_DLQ);
+      const maxToScan = queueInfo.messageCount;
+
+      for (let i = 0; i < maxToScan; i++) {
+        const msg = await ch.get(ORDERS_DLQ, { noAck: false });
+        if (!msg) {
+          break;
+        }
+
+        const payload = this.parseMessagePayload(msg);
+        const msgEventId = this.extractEventId(msg, payload);
+        const matches =
+          Boolean(replayAll) || (Boolean(eventId) && msgEventId === eventId);
+
+        if (!matches) {
+          toRequeue.push(msg);
+          continue;
+        }
+
+        const routingKey = this.extractOriginalRoutingKey(msg, payload);
+        const existingHeaders = { ...(msg.properties.headers ?? {}) };
+        delete existingHeaders['x-simulate-crash'];
+        delete existingHeaders['x-last-error'];
+
+        const replayHeaders: Record<string, unknown> = {
+          ...existingHeaders,
+          'x-retry-count': 0,
+          'x-replayed-at': new Date().toISOString(),
+        };
+
+        try {
+          this.publishChannel.publish(ORDERS_EXCHANGE, routingKey, msg.content, {
+            ...msg.properties,
+            persistent: true,
+            headers: replayHeaders,
+            timestamp: Math.floor(Date.now() / 1000),
+          });
+          await this.publishChannel.waitForConfirms();
+          ch.ack(msg);
+          replayed += 1;
+        } catch (err) {
+          toRequeue.push(msg);
+          throw err;
+        }
+
+        if (!replayAll && eventId) {
+          break;
+        }
+      }
+
+      for (const msg of toRequeue.splice(0, toRequeue.length)) {
+        ch.nack(msg, false, true);
+      }
+
+      const after = await ch.checkQueue(ORDERS_DLQ);
+      return {
+        replayed,
+        remaining: after.messageCount,
+      };
+    } finally {
+      for (const msg of toRequeue) {
+        try {
+          ch.nack(msg, false, true);
+        } catch {
+          // Ignore nack errors if channel is already closing
+        }
+      }
+      try {
+        await ch.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  async discardDlq(options: {
+    eventId?: string;
+    discardAll?: boolean;
+  }): Promise<DlqDiscardResult> {
+    const { eventId, discardAll } = options;
+    if (!discardAll && !eventId) {
+      throw new BadRequestException(
+        'Provide either eventId or discardAll: true.',
+      );
+    }
+    if (!this.connection) {
+      throw new ServiceUnavailableException('RabbitMQ is not connected.');
+    }
+
+    const ch = await this.connection.createChannel();
+    const toRequeue: amqp.GetMessage[] = [];
+    let discarded = 0;
+
+    try {
+      if (discardAll) {
+        const purged = await ch.purgeQueue(ORDERS_DLQ);
+        return {
+          discarded: purged.messageCount,
+          remaining: 0,
+        };
+      }
+
+      const queueInfo = await ch.checkQueue(ORDERS_DLQ);
+      const maxToScan = queueInfo.messageCount;
+
+      for (let i = 0; i < maxToScan; i++) {
+        const msg = await ch.get(ORDERS_DLQ, { noAck: false });
+        if (!msg) {
+          break;
+        }
+
+        const payload = this.parseMessagePayload(msg);
+        const msgEventId = this.extractEventId(msg, payload);
+
+        if (msgEventId === eventId) {
+          ch.ack(msg);
+          discarded += 1;
+          break;
+        }
+
+        toRequeue.push(msg);
+      }
+
+      for (const msg of toRequeue.splice(0, toRequeue.length)) {
+        ch.nack(msg, false, true);
+      }
+
+      const after = await ch.checkQueue(ORDERS_DLQ);
+      return {
+        discarded,
+        remaining: after.messageCount,
+      };
+    } finally {
+      for (const msg of toRequeue) {
+        try {
+          ch.nack(msg, false, true);
+        } catch {
+          // Ignore nack errors if channel is already closing
+        }
+      }
+      try {
+        await ch.close();
+      } catch {
+        // Ignore close errors
+      }
     }
   }
 }

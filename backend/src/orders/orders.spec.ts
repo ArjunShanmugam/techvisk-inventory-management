@@ -1,15 +1,21 @@
 import {
   BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RolesGuard } from '../auth/roles.guard';
 import { DatabaseService } from '../database/database.service';
 import {
   INVENTORY_ORDER_PLACED_QUEUE,
   INVENTORY_RETRY_ROUTING_KEY,
   NOTIFICATION_RETRY_ROUTING_KEY,
+  ORDERS_DLQ,
+  ORDERS_EXCHANGE,
   ORDERS_RETRY_EXCHANGE,
   OrderPlacedEvent,
   getOrderPlacedRoutingKey,
@@ -21,6 +27,7 @@ import { RedisService } from '../redis/redis.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { InventoryConsumer } from './inventory.consumer';
 import { NotificationConsumer } from './notification.consumer';
+import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { OutboxPublisherService } from './outbox-publisher.service';
 
@@ -547,6 +554,240 @@ describe('Day 4 & Day 5: Orders & Advanced RabbitMQ Processing', () => {
         expect.any(Error),
         NotificationConsumer.CONSUMER_NAME,
       );
+    });
+  });
+
+  describe('Admin-Only DLQ Inspector, Replay & Discard', () => {
+    function createConnectedRabbitMq(
+      dlqMessages: ConsumeMessage[],
+      publishConfirmImpl = vi.fn().mockResolvedValue(undefined),
+    ) {
+      const queueCopy = [...dlqMessages];
+      const ch = {
+        checkQueue: vi.fn(async () => ({
+          queue: ORDERS_DLQ,
+          messageCount: queueCopy.length,
+          consumerCount: 0,
+        })),
+        get: vi.fn(async () => queueCopy.shift() ?? false),
+        ack: vi.fn(),
+        nack: vi.fn((msg: ConsumeMessage, _allUpTo?: boolean, requeue?: boolean) => {
+          if (requeue) {
+            queueCopy.push(msg);
+          }
+        }),
+        purgeQueue: vi.fn(async () => {
+          const count = queueCopy.length;
+          queueCopy.length = 0;
+          return { messageCount: count };
+        }),
+        close: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const publishChannel = {
+        publish: vi.fn(),
+        waitForConfirms: publishConfirmImpl,
+      };
+
+      const connection = {
+        createChannel: vi.fn().mockResolvedValue(ch),
+      };
+
+      const service = new RabbitMqService();
+      (service as unknown as { connection: unknown }).connection = connection;
+      (service as unknown as { publishChannel: unknown }).publishChannel =
+        publishChannel;
+
+      return { service, ch, publishChannel, queueCopy };
+    }
+
+    function makeDlqMessage(
+      event: OrderPlacedEvent,
+      headers: Record<string, unknown> = {},
+    ): ConsumeMessage {
+      return {
+        content: Buffer.from(JSON.stringify(event), 'utf8'),
+        fields: {
+          deliveryTag: 1,
+          redelivered: false,
+          exchange: 'orders.dlx',
+          routingKey: ORDERS_DLQ,
+        },
+        properties: {
+          messageId: event.eventId,
+          timestamp: 1766550000,
+          headers: {
+            'x-retry-count': 3,
+            'x-last-error': 'Simulated poison error',
+            'x-simulate-crash': true,
+            'x-death': [
+              {
+                queue: INVENTORY_ORDER_PLACED_QUEUE,
+                reason: 'rejected',
+                exchange: ORDERS_EXCHANGE,
+                'routing-keys': ['order.placed.urgent'],
+                time: { '!': 'timestamp', value: 1766550000 },
+              },
+            ],
+            ...headers,
+          },
+        },
+      } as unknown as ConsumeMessage;
+    }
+
+    it('GET /api/orders/dlq peeks messages non-destructively with parsed metadata and totalCount', async () => {
+      const event = makeEvent({
+        eventId: 'dlq-evt-1',
+        data: {
+          orderId: 42,
+          orderNumber: 'ORD-DLQ-42',
+          customerName: 'Poison Corp',
+          priority: 'URGENT',
+          totalAmount: 2500,
+          items: [{ productId: 1, quantity: 2, unitPrice: 1250 }],
+        },
+      });
+      const msg = makeDlqMessage(event);
+      const { service, ch, queueCopy } = createConnectedRabbitMq([msg]);
+      const controller = new OrdersController(
+        {} as OrdersService,
+        service,
+      );
+
+      const res = await controller.peekDlq('10');
+
+      expect(res.totalCount).toBe(1);
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0]).toMatchObject({
+        index: 0,
+        messageId: 'dlq-evt-1',
+        eventId: 'dlq-evt-1',
+        originalRoutingKey: 'order.placed.urgent',
+        retryCount: 3,
+        reason: 'rejected',
+        lastError: 'Simulated poison error',
+      });
+      expect(res.items[0].payload).toEqual(event);
+      expect(res.items[0].enqueuedAt).toBe(
+        new Date(1766550000 * 1000).toISOString(),
+      );
+      expect(ch.ack).not.toHaveBeenCalled();
+      expect(ch.nack).toHaveBeenCalledWith(msg, false, true);
+      expect(ch.close).toHaveBeenCalledTimes(1);
+      expect(queueCopy).toHaveLength(1);
+    });
+
+    it('POST /api/orders/dlq/replay resets x-retry-count to 0, strips x-simulate-crash, republishes with confirms, and acks only after confirm', async () => {
+      const event1 = makeEvent({ eventId: 'dlq-evt-1' });
+      const event2 = makeEvent({ eventId: 'dlq-evt-2' });
+      const msg1 = makeDlqMessage(event1);
+      const msg2 = makeDlqMessage(event2, {
+        'x-death': [
+          {
+            reason: 'expired',
+            'routing-keys': ['order.placed.normal'],
+          },
+        ],
+      });
+
+      const callOrder: string[] = [];
+      const waitForConfirms = vi.fn(async () => {
+        callOrder.push('waitForConfirms');
+      });
+
+      const { service, ch, publishChannel } = createConnectedRabbitMq(
+        [msg2, msg1],
+        waitForConfirms,
+      );
+      ch.ack.mockImplementation(() => {
+        callOrder.push('ack');
+      });
+
+      const controller = new OrdersController({} as OrdersService, service);
+      const res = await controller.replayDlq({ eventId: 'dlq-evt-1' });
+
+      expect(res).toEqual({ replayed: 1, remaining: 1 });
+      expect(publishChannel.publish).toHaveBeenCalledWith(
+        ORDERS_EXCHANGE,
+        'order.placed.urgent',
+        msg1.content,
+        expect.objectContaining({
+          persistent: true,
+          headers: expect.objectContaining({
+            'x-retry-count': 0,
+          }),
+        }),
+      );
+      const publishedHeaders =
+        publishChannel.publish.mock.calls[0][3].headers;
+      expect(publishedHeaders['x-simulate-crash']).toBeUndefined();
+      expect(publishedHeaders['x-last-error']).toBeUndefined();
+      expect(callOrder).toEqual(['waitForConfirms', 'ack']);
+      expect(ch.ack).toHaveBeenCalledTimes(1);
+      expect(ch.ack).toHaveBeenCalledWith(msg1);
+      // Non-matching message must be requeued, not acked
+      expect(ch.nack).toHaveBeenCalledWith(msg2, false, true);
+    });
+
+    it('POST /api/orders/dlq/replay does NOT ack DLQ message if publisher confirm fails', async () => {
+      const msg = makeDlqMessage(makeEvent({ eventId: 'dlq-evt-fail' }));
+      const waitForConfirms = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Broker confirm timeout'));
+      const { service, ch } = createConnectedRabbitMq([msg], waitForConfirms);
+
+      await expect(
+        service.replayDlq({ eventId: 'dlq-evt-fail' }),
+      ).rejects.toThrow('Broker confirm timeout');
+
+      expect(ch.ack).not.toHaveBeenCalled();
+      expect(ch.nack).toHaveBeenCalledWith(msg, false, true);
+    });
+
+    it('DELETE /api/orders/dlq/discard removes a targeted message or purges all messages', async () => {
+      const msg1 = makeDlqMessage(makeEvent({ eventId: 'dlq-evt-1' }));
+      const msg2 = makeDlqMessage(makeEvent({ eventId: 'dlq-evt-2' }));
+      const { service, ch } = createConnectedRabbitMq([msg2, msg1]);
+      const controller = new OrdersController({} as OrdersService, service);
+
+      const singleRes = await controller.discardDlq({ eventId: 'dlq-evt-1' });
+      expect(singleRes).toEqual({ discarded: 1, remaining: 1 });
+      expect(ch.ack).toHaveBeenCalledWith(msg1);
+      expect(ch.nack).toHaveBeenCalledWith(msg2, false, true);
+
+      const purgeRes = await controller.discardDlq({ discardAll: true });
+      expect(purgeRes).toEqual({ discarded: 1, remaining: 0 });
+      expect(ch.purgeQueue).toHaveBeenCalledWith(ORDERS_DLQ);
+    });
+
+    it('enforces @Roles("admin") on all three /api/orders/dlq* endpoints (403 for employee and manager)', () => {
+      const reflector = new Reflector();
+      const guard = new RolesGuard(reflector);
+
+      const handlers = [
+        OrdersController.prototype.peekDlq,
+        OrdersController.prototype.replayDlq,
+        OrdersController.prototype.discardDlq,
+      ];
+
+      for (const handler of handlers) {
+        const makeContext = (roles: string[]) =>
+          ({
+            switchToHttp: () => ({
+              getRequest: () => ({ user: { roles } }),
+            }),
+            getHandler: () => handler,
+            getClass: () => OrdersController,
+          }) as unknown as ExecutionContext;
+
+        expect(() => guard.canActivate(makeContext(['employee']))).toThrow(
+          ForbiddenException,
+        );
+        expect(() => guard.canActivate(makeContext(['manager']))).toThrow(
+          ForbiddenException,
+        );
+        expect(guard.canActivate(makeContext(['admin']))).toBe(true);
+      }
     });
   });
 });
