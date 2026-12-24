@@ -69,3 +69,72 @@ export interface AdjustStockResponse {
   };
   movement: StockMovement;
 }
+
+export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'FAILED';
+export type OrderPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
+export interface OrderItem {
+  id: number;
+  orderId: number;
+  productId: number;
+  productName?: string;
+  sku?: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Order {
+  id: number;
+  orderNumber: string;
+  customerName: string;
+  status: OrderStatus;
+  priority?: OrderPriority;
+  totalAmount: number;
+  createdAt: string;
+  updatedAt: string;
+  items: OrderItem[];
+}
+
+export interface CreateOrderPayload {
+  customerName: string;
+  priority?: OrderPriority;
+  items: Array<{
+    productId: number;
+    quantity: number;
+  }>;
+}
+
+export interface OutboxEvent {
+  id: number;
+  eventId: string;
+  eventType: string;
+  routingKey: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  publishedAt: string | null;
+}
+
+export interface ProcessedEvent {
+  id: number;
+  eventId: string;
+  consumerName: string;
+  processedAt: string;
+}
+
+export interface OrderNotification {
+  id: number;
+  eventId: string;
+  orderId: number;
+  channel: string;
+  message: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface EventFlowStatus {
+  outboxEvents: OutboxEvent[];
+  processedEvents: ProcessedEvent[];
+  notifications: OrderNotification[];
+}

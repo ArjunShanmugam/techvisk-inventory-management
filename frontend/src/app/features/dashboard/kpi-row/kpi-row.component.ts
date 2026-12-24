@@ -1,71 +1,96 @@
 import { Component, inject } from '@angular/core';
 import { InventoryStateService } from '../../../core/services/inventory-state.service';
+import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 
 @Component({
   selector: 'app-kpi-row',
   standalone: true,
+  imports: [InrCurrencyPipe],
   template: `
-    <section class="kpi-row" aria-label="Inventory summary">
-      <div class="kpi-card kpi-dark">
-        <div class="kpi-top">
-          <span class="kpi-label">Total Products</span>
-          <span class="kpi-icon-badge dark-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-              <path d="m3.3 7 8.7 5 8.7-5" />
-              <path d="M12 22V12" />
-            </svg>
-          </span>
+    <section class="kpi-grid" aria-label="Inventory summary">
+      <button
+        type="button"
+        class="kpi-card kpi-dark"
+        [class.is-active]="state.stockFilter() === 'all'"
+        (click)="state.setStockFilter('all')"
+      >
+        <span class="kpi-label">Total SKUs</span>
+        <div class="kpi-value-row">
+          <span class="kpi-value">{{ state.summary().totalProducts }}</span>
+          <span class="kpi-meta">{{ state.summary().totalCategories }} categories</span>
         </div>
-        <span class="kpi-value">{{ state.summary().totalProducts }}</span>
-      </div>
+      </button>
 
-      <div class="kpi-card kpi-orange">
-        <div class="kpi-top">
-          <span class="kpi-label">Total Categories</span>
-          <span class="kpi-icon-badge orange-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
-              <line x1="7" y1="7" x2="7.01" y2="7" />
-            </svg>
-          </span>
-        </div>
-        <span class="kpi-value">{{ state.summary().totalCategories }}</span>
-      </div>
-
-      <div class="kpi-card kpi-white">
-        <div class="kpi-top">
-          <span class="kpi-label">Low Stock Alerts</span>
-          <span class="kpi-icon-badge light-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-              <line x1="12" y1="9" x2="12" y2="13" />
-              <line x1="12" y1="17" x2="12.01" y2="17" />
-            </svg>
-          </span>
-        </div>
+      <button
+        type="button"
+        class="kpi-card kpi-orange"
+        [class.is-active]="state.stockFilter() === 'low'"
+        (click)="toggleFilter('low')"
+      >
+        <span class="kpi-label">Low stock alerts</span>
         <div class="kpi-value-row">
           <span class="kpi-value">{{ state.summary().lowStockAlerts }}</span>
-          <span class="kpi-threshold-pill">threshold &le; 5</span>
+          <span class="kpi-threshold-on-orange">&le; 5 units</span>
+        </div>
+      </button>
+
+      <div class="kpi-card kpi-white kpi-static">
+        <span class="kpi-label">Loaded stock value</span>
+        <div class="kpi-value-row">
+          <span class="kpi-value">
+            {{ state.catalogValue() | inrCurrency: 0 }}
+          </span>
+          <span class="kpi-meta">on current page</span>
         </div>
       </div>
+
+      <button
+        type="button"
+        class="kpi-card kpi-white"
+        [class.is-active]="state.stockFilter() === 'out'"
+        (click)="toggleFilter('out')"
+      >
+        <span class="kpi-label">Out of stock</span>
+        <div class="kpi-value-row">
+          <span
+            class="kpi-value"
+            [class.is-danger]="state.outOfStockCount() > 0"
+          >
+            {{ state.outOfStockCount() }}
+          </span>
+          <span class="kpi-meta">0 units on hand</span>
+        </div>
+      </button>
     </section>
   `,
   styles: `
-    .kpi-row {
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: var(--grid-gap);
     }
 
     .kpi-card {
-      border-radius: var(--card-radius);
-      padding: 20px 24px;
+      padding: 20px;
+      border-radius: var(--radius-container);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
-      min-height: 112px;
+      gap: 10px;
+      min-height: 104px;
+      border: 1px solid transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    }
+
+    .kpi-card.kpi-static {
+      cursor: default;
+    }
+
+    .kpi-card:not(.kpi-static):hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(30, 30, 30, 0.08);
     }
 
     .kpi-dark {
@@ -73,88 +98,82 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
       color: var(--text-inverse);
     }
 
+    .kpi-dark.is-active {
+      box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--surface-dark);
+    }
+
     .kpi-orange {
       background-color: var(--surface-orange);
       color: var(--text-inverse);
     }
 
+    .kpi-orange.is-active {
+      box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--surface-orange);
+    }
+
     .kpi-white {
       background-color: var(--surface-white);
       color: var(--text-primary);
-      border: 1px solid var(--border-card);
+      border-color: var(--border-card);
     }
 
-    .kpi-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+    .kpi-white.is-active {
+      border-color: var(--surface-orange);
+      box-shadow: 0 0 0 1px var(--surface-orange);
     }
 
     .kpi-label {
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 500;
-      opacity: 0.88;
-    }
-
-    .kpi-icon-badge {
-      width: 32px;
-      height: 32px;
-      border-radius: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .kpi-icon-badge svg {
-      width: 16px;
-      height: 16px;
-    }
-
-    .dark-badge {
-      background-color: rgba(255, 255, 255, 0.1);
-      color: #FFFFFF;
-    }
-
-    .orange-badge {
-      background-color: rgba(255, 255, 255, 0.18);
-      color: #FFFFFF;
-    }
-
-    .light-badge {
-      background-color: #F4F4F5;
-      color: var(--text-primary);
+      opacity: 0.85;
     }
 
     .kpi-value-row {
       display: flex;
-      align-items: center;
-      gap: 10px;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .kpi-value {
-      font-size: 34px;
-      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 28px;
+      font-weight: 600;
       letter-spacing: -0.03em;
-      line-height: 1.05;
+      line-height: 1.1;
       font-variant-numeric: tabular-nums;
     }
 
-    .kpi-threshold-pill {
+    .kpi-value.is-danger {
+      color: var(--status-danger);
+    }
+
+    .kpi-meta {
+      font-size: 12px;
+      opacity: 0.75;
+    }
+
+    .kpi-threshold-on-orange {
       display: inline-flex;
       align-items: center;
-      padding: 3px 9px;
-      border-radius: 9999px;
-      background-color: #F4F4F5;
-      color: var(--text-secondary);
+      padding: 2px 7px;
+      border-radius: var(--radius-badge);
+      background-color: rgba(255, 255, 255, 0.2);
+      color: #FFFFFF;
+      font-family: var(--font-mono);
       font-size: 11.5px;
-      font-weight: 600;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
 
-    @media (max-width: 900px) {
-      .kpi-row {
+    @media (max-width: 960px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .kpi-grid {
         grid-template-columns: 1fr;
       }
     }
@@ -162,4 +181,10 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
 })
 export class KpiRowComponent {
   readonly state = inject(InventoryStateService);
+
+  toggleFilter(target: 'low' | 'out'): void {
+    this.state.setStockFilter(
+      this.state.stockFilter() === target ? 'all' : target,
+    );
+  }
 }

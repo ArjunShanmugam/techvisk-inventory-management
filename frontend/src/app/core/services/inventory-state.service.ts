@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { Subscription, firstValueFrom } from 'rxjs';
 import {
   AdjustStockPayload,
@@ -42,12 +42,40 @@ export class InventoryStateService implements OnDestroy {
   readonly totalProductsCount = signal<number>(0);
 
   readonly searchQuery = signal<string>('');
-  readonly pageSize = 20;
+  readonly pageSize = signal<number>(20);
   readonly currentOffset = signal<number>(0);
 
+  readonly stockFilter = signal<'all' | 'low' | 'out'>('all');
+  readonly categoryFilterId = signal<number | null>(null);
+
+  readonly filteredProducts = computed(() => {
+    const sf = this.stockFilter();
+    const catId = this.categoryFilterId();
+    return this.products().filter((p) => {
+      if (catId !== null && p.categoryId !== catId) return false;
+      if (sf === 'low' && p.currentStock > 5) return false;
+      if (sf === 'out' && p.currentStock !== 0) return false;
+      return true;
+    });
+  });
+
+  readonly catalogValue = computed(() =>
+    this.products().reduce(
+      (sum, p) => sum + Number(p.unitPrice) * Number(p.currentStock),
+      0,
+    ),
+  );
+
+  readonly outOfStockCount = computed(
+    () => this.products().filter((p) => p.currentStock === 0).length,
+  );
+
   readonly loadingProducts = signal<boolean>(false);
+  readonly productsLoadError = signal<string | null>(null);
+  readonly recentlyUpdatedProductIds = signal<Set<number>>(new Set());
   readonly productModalOpen = signal<boolean>(false);
   readonly editingProduct = signal<Product | null>(null);
+  private readonly flashTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   async loadDashboardData(): Promise<void> {
     this.realtime.connect();
@@ -88,9 +116,32 @@ export class InventoryStateService implements OnDestroy {
         }),
       );
       if (patched || event.type === 'STOCK_ADJUSTED') {
+        this.markProductLiveUpdated(productId);
         void this.refreshSummary();
       }
     }
+  }
+
+  private markProductLiveUpdated(productId: number): void {
+    const existingTimer = this.flashTimers.get(productId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+    this.recentlyUpdatedProductIds.update((prev) => {
+      const next = new Set(prev);
+      next.add(productId);
+      return next;
+    });
+    const timer = setTimeout(() => {
+      this.flashTimers.delete(productId);
+      this.recentlyUpdatedProductIds.update((prev) => {
+        if (!prev.has(productId)) return prev;
+        const next = new Set(prev);
+        next.delete(productId);
+        return next;
+      });
+    }, 900);
+    this.flashTimers.set(productId, timer);
   }
 
   async refreshSummary(): Promise<void> {
@@ -113,18 +164,42 @@ export class InventoryStateService implements OnDestroy {
 
   async refreshProducts(): Promise<void> {
     this.loadingProducts.set(true);
+    this.productsLoadError.set(null);
+    const maxLimit = 100;
     try {
-      const page = await firstValueFrom(
-        this.api.getProducts(
-          this.searchQuery(),
-          this.pageSize,
-          this.currentOffset(),
-        ),
+      const firstPage = await firstValueFrom(
+        this.api.getProducts(this.searchQuery(), maxLimit, 0),
       );
-      this.products.set(page.items);
-      this.totalProductsCount.set(page.total);
+      const total = firstPage.total;
+      const allItems: Product[] = [...firstPage.items];
+
+      let offset = firstPage.items.length;
+      while (allItems.length < total && offset > 0) {
+        const nextPage = await firstValueFrom(
+          this.api.getProducts(this.searchQuery(), maxLimit, offset),
+        );
+        if (nextPage.items.length === 0) {
+          break;
+        }
+        allItems.push(...nextPage.items);
+        offset += nextPage.items.length;
+      }
+
+      if (allItems.length < total) {
+        const msg = `Incomplete product load (${allItems.length} of ${total}). Refresh to retry.`;
+        this.productsLoadError.set(msg);
+        this.errorBanner.show(msg);
+        this.products.set([]);
+        this.totalProductsCount.set(0);
+        return;
+      }
+
+      this.products.set(allItems);
+      this.totalProductsCount.set(total);
     } catch {
-      // HTTP error banner handled by httpErrorInterceptor
+      const msg = 'Failed to load products. Refresh to retry.';
+      this.productsLoadError.set(msg);
+      this.errorBanner.show(msg);
     } finally {
       this.loadingProducts.set(false);
     }
@@ -136,12 +211,35 @@ export class InventoryStateService implements OnDestroy {
     await this.refreshProducts();
   }
 
-  async goToPage(nextOffset: number): Promise<void> {
-    if (nextOffset < 0 || nextOffset >= this.totalProductsCount()) {
+  setPageSize(size: number): void {
+    this.pageSize.set(size);
+    this.currentOffset.set(0);
+  }
+
+  setStockFilter(filter: 'all' | 'low' | 'out'): void {
+    this.stockFilter.set(filter);
+    this.currentOffset.set(0);
+  }
+
+  setCategoryFilter(categoryId: number | null): void {
+    this.categoryFilterId.set(categoryId);
+    this.currentOffset.set(0);
+  }
+
+  async clearAllFilters(): Promise<void> {
+    this.stockFilter.set('all');
+    this.categoryFilterId.set(null);
+    this.currentOffset.set(0);
+    if (this.searchQuery()) {
+      await this.setSearch('');
+    }
+  }
+
+  goToPage(nextOffset: number): void {
+    if (nextOffset < 0) {
       return;
     }
     this.currentOffset.set(nextOffset);
-    await this.refreshProducts();
   }
 
   async createCategory(name: string): Promise<boolean> {

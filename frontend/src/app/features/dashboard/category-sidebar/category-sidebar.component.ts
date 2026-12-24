@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, Input, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
@@ -11,19 +11,19 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
   template: `
     <aside class="sidebar-stack">
       <!-- UI hiding is for UX only; NestJS @Roles() + RolesGuard enforces RBAC on the API. -->
-      @if (auth.canManageCatalog()) {
+      @if (!compact && auth.canManageCatalog()) {
         <button
           type="button"
           class="add-product-cta"
           (click)="state.openCreateProductModal()"
         >
-          + Add Product
+          Add product
         </button>
       }
 
-      <section class="category-card">
+      <section class="category-card" [class.is-compact]="compact">
         <div class="card-head">
-          <h2>Category Manager</h2>
+          <h2>Categories</h2>
           <span class="cat-count">{{ state.categories().length }}</span>
         </div>
 
@@ -33,7 +33,7 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
               type="text"
               [(ngModel)]="newCategoryName"
               name="categoryName"
-              placeholder="Category Name"
+              placeholder="New category name"
               maxlength="100"
               required
             />
@@ -89,33 +89,34 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
 
     .add-product-cta {
       width: 100%;
-      height: 44px;
-      border-radius: 12px;
+      height: 40px;
+      border-radius: var(--radius-control);
       border: none;
-      background-color: var(--surface-dark);
+      background-color: var(--accent-brand);
       color: var(--text-inverse);
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: background-color 0.15s ease, transform 0.1s ease;
+      transition: background-color 0.12s ease;
     }
 
     .add-product-cta:hover {
-      background-color: #2E2E32;
-    }
-
-    .add-product-cta:active {
-      transform: scale(0.99);
+      background-color: var(--accent-brand-hover);
     }
 
     .category-card {
       background-color: var(--surface-white);
       border: 1px solid var(--border-card);
-      border-radius: var(--card-radius);
-      padding: 20px;
+      border-radius: var(--radius-container);
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
+    }
+
+    .category-card.is-compact {
+      border: none;
+      padding: 0;
     }
 
     .card-head {
@@ -126,16 +127,17 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
 
     .card-head h2 {
       margin: 0;
-      font-size: 15.5px;
-      font-weight: 700;
+      font-size: 15px;
+      font-weight: 600;
     }
 
     .cat-count {
+      font-family: var(--font-mono);
       font-size: 12px;
       font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      background-color: #F4F4F5;
+      padding: 2px 7px;
+      border-radius: var(--radius-badge);
+      background-color: var(--surface-subtle);
       color: var(--text-secondary);
       font-variant-numeric: tabular-nums;
     }
@@ -148,41 +150,42 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
     .add-category-form input {
       flex: 1;
       min-width: 0;
-      height: 38px;
+      height: 40px;
       padding: 0 12px;
-      border-radius: 10px;
+      border-radius: var(--radius-control);
       border: 1px solid var(--border-control);
       background-color: var(--bg-canvas);
-      font-size: 13.5px;
+      font-size: 14px;
       color: var(--text-primary);
-      outline: none;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
     }
 
     .add-category-form input:focus {
-      border-color: var(--surface-dark);
+      outline: none;
+      border-color: var(--surface-orange);
       background-color: var(--surface-white);
     }
 
     .add-cat-btn {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      border: none;
-      background-color: var(--surface-dark);
-      color: var(--text-inverse);
-      font-size: 18px;
-      font-weight: 600;
+      width: 40px;
+      height: 40px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border-control);
+      background-color: var(--surface-white);
+      color: var(--text-primary);
+      font-size: 17px;
+      font-weight: 500;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      transition: background-color 0.15s ease;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
     }
 
     .add-cat-btn:hover:not(:disabled) {
-      background-color: #2E2E32;
+      background-color: var(--surface-subtle);
+      border-color: var(--text-muted);
     }
 
     .add-cat-btn:disabled {
@@ -194,7 +197,7 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
       list-style: none;
       margin: 0;
       padding: 0;
-      max-height: 290px;
+      max-height: 320px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -205,14 +208,14 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 10px;
-      border-radius: 8px;
+      padding: 7px 9px;
+      border-radius: var(--radius-control);
       font-size: 13.5px;
       transition: background-color 0.12s ease;
     }
 
     .category-item:hover {
-      background-color: #F6F6F6;
+      background-color: var(--surface-subtle);
     }
 
     .cat-name-btn {
@@ -234,10 +237,10 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
     .cat-del-btn {
       width: 24px;
       height: 24px;
-      border-radius: 6px;
+      border-radius: var(--radius-badge);
       border: none;
       background: transparent;
-      color: #A1A1AA;
+      color: var(--text-muted);
       font-size: 16px;
       cursor: pointer;
       display: flex;
@@ -248,11 +251,11 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
 
     .category-item:hover .cat-del-btn,
     .cat-del-btn:hover {
-      color: #DC2626;
+      color: var(--status-danger);
     }
 
     .cat-del-btn:hover {
-      background-color: #FEE2E2;
+      background-color: var(--status-danger-bg);
     }
 
     .empty-cat {
@@ -264,6 +267,8 @@ import { InventoryStateService } from '../../../core/services/inventory-state.se
   `,
 })
 export class CategorySidebarComponent {
+  @Input() compact = false;
+
   readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
   private readonly router = inject(Router);

@@ -44,19 +44,14 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
         }
       }
 
-      <div class="profile-actions">
-        <button type="button" class="logout-btn" (click)="auth.logout()">
-          Logout from Keycloak
-        </button>
-      </div>
     </section>
   `,
   styles: `
     .profile-card {
       background-color: var(--surface-white);
       border: 1px solid var(--border-card);
-      border-radius: var(--card-radius);
-      padding: 24px;
+      border-radius: var(--radius-container);
+      padding: 22px 24px;
       max-width: 720px;
       display: flex;
       flex-direction: column;
@@ -70,13 +65,14 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
     }
 
     .avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 14px;
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-control);
       background-color: var(--surface-dark);
       color: var(--text-inverse);
-      font-size: 16px;
-      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -84,7 +80,8 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
 
     .profile-head h2 {
       margin: 0;
-      font-size: 18px;
+      font-size: 17px;
+      font-weight: 600;
       color: var(--text-primary);
     }
 
@@ -96,34 +93,34 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
 
     .role-pill {
       margin-left: auto;
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      background-color: #eef2ff;
-      color: #3730a3;
+      padding: 4px 10px;
+      border-radius: var(--radius-badge);
+      font-size: 12px;
+      font-weight: 600;
+      background-color: var(--surface-subtle);
+      color: var(--text-secondary);
     }
 
     .role-pill[data-role='ADMIN'] {
-      background-color: #fff1ec;
+      background-color: #FFF1EC;
       color: var(--surface-orange);
     }
 
     .role-pill[data-role='MANAGER'] {
-      background-color: #1e1e1e;
-      color: #ffffff;
+      background-color: var(--surface-dark);
+      color: var(--text-inverse);
     }
 
     .detail-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
     }
 
     .detail-item {
       background-color: var(--bg-canvas);
-      border-radius: 12px;
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-control);
       padding: 12px 14px;
       display: flex;
       flex-direction: column;
@@ -132,19 +129,19 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
 
     .label {
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       color: var(--text-secondary);
     }
 
     .value {
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 500;
       color: var(--text-primary);
       word-break: break-all;
     }
 
     .value.mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--font-mono);
       font-size: 12.5px;
     }
 
@@ -160,15 +157,19 @@ import { AuthService, UserProfile } from '../../core/services/auth.service';
     }
 
     .logout-btn {
-      height: 40px;
-      padding: 0 18px;
-      border-radius: 10px;
-      border: none;
-      background-color: var(--surface-dark);
-      color: var(--text-inverse);
-      font-size: 13.5px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border-control);
+      background-color: var(--surface-white);
+      color: var(--text-primary);
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+    }
+
+    .logout-btn:hover {
+      background-color: var(--surface-subtle);
     }
 
     @media (max-width: 640px) {

@@ -5,8 +5,11 @@ import {
   AdjustStockPayload,
   AdjustStockResponse,
   Category,
+  CreateOrderPayload,
   CreateProductPayload,
   DashboardSummary,
+  EventFlowStatus,
+  Order,
   Product,
   ProductsPage,
   StockMovement,
@@ -91,5 +94,22 @@ export class ApiService {
     return this.http.get<StockMovement[]>(`${this.baseUrl}/stock/movements`, {
       params,
     });
+  }
+
+  getOrders(limit = 50): Observable<Order[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<Order[]>(`${this.baseUrl}/orders`, { params });
+  }
+
+  createOrder(payload: CreateOrderPayload): Observable<Order> {
+    return this.http.post<Order>(`${this.baseUrl}/orders`, payload);
+  }
+
+  getOrderEventFlowStatus(limit = 20): Observable<EventFlowStatus> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<EventFlowStatus>(
+      `${this.baseUrl}/orders/events/status`,
+      { params },
+    );
   }
 }

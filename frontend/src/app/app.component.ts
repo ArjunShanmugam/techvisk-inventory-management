@@ -19,9 +19,9 @@ import { TopHeaderComponent } from './layout/top-header/top-header.component';
       <app-nav-rail />
 
       <div class="main-area">
-        <div class="workspace-frame">
-          <app-top-header />
+        <app-top-header />
 
+        <div class="workspace-frame">
           <main class="content-area">
             @if (errorBanner.message()) {
               <div class="error-banner" role="alert">
@@ -58,18 +58,16 @@ import { TopHeaderComponent } from './layout/top-header/top-header.component';
 
     .workspace-frame {
       width: 100%;
-      max-width: 1440px;
-      margin: 0 auto;
-      padding: 0 28px 32px;
+      max-width: var(--content-max-width);
+      padding: 32px;
       display: flex;
       flex-direction: column;
     }
 
     .content-area {
-      padding-top: 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: var(--grid-gap);
     }
 
     .error-banner {
@@ -77,23 +75,35 @@ import { TopHeaderComponent } from './layout/top-header/top-header.component';
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background-color: #fef2f2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-      border-radius: 14px;
-      padding: 12px 16px;
-      font-size: 13.5px;
+      background-color: var(--status-danger-bg);
+      color: var(--status-danger);
+      border: 1px solid var(--status-danger-border);
+      border-radius: var(--radius-control);
+      padding: 10px 14px;
+      font-size: 13px;
       font-weight: 500;
     }
 
     .error-banner button {
       border: none;
       background: transparent;
-      color: #991b1b;
+      color: var(--status-danger);
       font-size: 18px;
-      font-weight: 700;
+      font-weight: 600;
       cursor: pointer;
       line-height: 1;
+      padding: 2px 6px;
+      border-radius: var(--radius-badge);
+    }
+
+    @media (max-width: 640px) {
+      .app-shell {
+        flex-direction: column;
+      }
+
+      .workspace-frame {
+        padding: 16px 16px 28px;
+      }
     }
   `,
 })

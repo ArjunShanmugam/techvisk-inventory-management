@@ -1,12 +1,17 @@
-import { CurrencyPipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 import { Category, Product } from '../../core/models/inventory.models';
-import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
-import { CategorySidebarComponent } from '../dashboard/category-sidebar/category-sidebar.component';
+import { InrCurrencyPipe } from '../../shared/pipes/inr-currency.pipe';
 
 interface CategoryGroup {
   category: Category;
@@ -14,120 +19,218 @@ interface CategoryGroup {
   totalUnits: number;
 }
 
+interface DeleteCategoryConfirmation {
+  category: Category;
+  affectedCount: number;
+}
+
 @Component({
   selector: 'app-categories-view',
   standalone: true,
-  imports: [CurrencyPipe, CategorySidebarComponent],
+  imports: [FormsModule, InrCurrencyPipe],
   template: `
-    <div class="categories-layout">
-      <div class="left-column">
-        <!-- Category Filter Strip -->
-        <section class="filter-card">
-          <div class="filter-head">
-            <div>
-              <h2>Products by Category</h2>
-              <span class="sub-text">
-                Inspect product details, pricing, and stock levels grouped by category
-              </span>
-            </div>
-            <button type="button" class="refresh-btn" (click)="loadAllProducts()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <polyline points="21 3 21 9 15 9" />
-              </svg>
-              <span>Refresh</span>
-            </button>
-          </div>
+    <div class="categories-page">
+      <div class="page-header">
+        <div>
+          <h1>Categories</h1>
+          <p class="page-subtitle">
+            Group products by category, inspect full stock totals, and manage catalog groups.
+          </p>
+        </div>
 
-          <div class="category-pills">
+        <div class="page-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="loadAllProducts()"
+            [disabled]="loading()"
+          >
+            Refresh
+          </button>
+
+          @if (auth.canManageCatalog()) {
             <button
               type="button"
-              class="pill"
-              [class.active]="selectedCategoryId() === null"
-              (click)="selectCategory(null)"
+              class="btn-primary"
+              (click)="state.openCreateProductModal()"
             >
-              <span>All Categories</span>
-              <span class="pill-count">{{ filteredProducts().length }}</span>
+              Add product
             </button>
+          }
+        </div>
+      </div>
 
-            @for (cat of state.categories(); track cat.id) {
+      @if (loadError(); as err) {
+        <div class="error-card" role="alert">
+          <p>{{ err }}</p>
+          <button type="button" class="btn-secondary" (click)="loadAllProducts()">
+            Retry
+          </button>
+        </div>
+      } @else {
+        <section class="table-card">
+          <div class="toolbar">
+            <div class="category-pills">
               <button
                 type="button"
                 class="pill"
-                [class.active]="selectedCategoryId() === cat.id"
-                (click)="selectCategory(cat.id)"
+                [class.active]="selectedCategoryId() === null"
+                (click)="selectCategory(null)"
               >
-                <span>{{ cat.name }}</span>
-                <span class="pill-count">{{ countForCategory(cat.id) }}</span>
+                <span>All categories</span>
+                @if (!loading()) {
+                  <span class="pill-count">{{ filteredProducts().length }}</span>
+                }
               </button>
+
+              @for (cat of state.categories(); track cat.id) {
+                <button
+                  type="button"
+                  class="pill"
+                  [class.active]="selectedCategoryId() === cat.id"
+                  (click)="selectCategory(cat.id)"
+                >
+                  <span>{{ cat.name }}</span>
+                  @if (!loading()) {
+                    <span class="pill-count">{{ countForCategory(cat.id) }}</span>
+                  }
+                </button>
+              }
+            </div>
+
+            @if (auth.canManageCatalog()) {
+              <form class="add-category-form" (ngSubmit)="onAddCategory()">
+                <input
+                  type="text"
+                  [(ngModel)]="newCategoryName"
+                  name="categoryName"
+                  placeholder="New category name"
+                  aria-label="New category name"
+                  maxlength="100"
+                  required
+                />
+                <button
+                  type="submit"
+                  class="btn-primary"
+                  [disabled]="submittingCategory() || !newCategoryName.trim()"
+                >
+                  Add category
+                </button>
+              </form>
             }
           </div>
-        </section>
 
-        <!-- Category-wise Product Detail Cards -->
-        @if (loading()) {
-          <div class="empty-card">Loading category-wise products...</div>
-        } @else if (visibleGroups().length === 0) {
-          <div class="empty-card">
-            No categories found. Create a category on the right to organize products.
-          </div>
-        } @else {
-          @for (group of visibleGroups(); track group.category.id) {
-            <section class="group-card">
-              <div class="group-head">
-                <div class="group-title-row">
-                  <h3>{{ group.category.name }}</h3>
-                  <span class="group-badge">
-                    {{ group.products.length }}
-                    {{ group.products.length === 1 ? 'item' : 'items' }}
-                  </span>
-                </div>
-                <span class="group-units">
-                  Total in stock: <strong>{{ group.totalUnits }}</strong> units
-                </span>
-              </div>
+          @if (loading()) {
+            <div class="empty-state">Loading categories and products...</div>
+          } @else if (visibleGroups().length === 0) {
+            <div class="empty-state">
+              No categories found. Add a category above to organize products.
+            </div>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <colgroup>
+                  <col class="col-w-item" />
+                  <col class="col-w-sku" />
+                  <col class="col-w-stock" />
+                  <col class="col-w-price" />
+                  <col class="col-w-actions" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>SKU</th>
+                    <th>Stock on hand</th>
+                    <th class="col-price">Unit price</th>
+                    <th class="col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (group of visibleGroups(); track group.category.id) {
+                    <tr class="group-row">
+                      <td colspan="4">
+                        <div class="group-row-meta">
+                          <span class="group-name">{{ group.category.name }}</span>
+                          <span class="group-badge">
+                            {{ group.products.length }}
+                            {{ group.products.length === 1 ? 'item' : 'items' }}
+                          </span>
+                          <span class="group-units">
+                            {{ group.totalUnits }}
+                            {{ group.totalUnits === 1 ? 'unit' : 'units' }} in stock
+                          </span>
+                        </div>
+                      </td>
+                      <td class="col-actions">
+                        @if (auth.canDeleteCatalog()) {
+                          <div
+                            class="overflow-wrap"
+                            (click)="$event.stopPropagation()"
+                          >
+                            <button
+                              type="button"
+                              class="overflow-btn"
+                              [attr.aria-label]="'Actions for category ' + group.category.name"
+                              [attr.aria-expanded]="overflowCategoryId() === group.category.id"
+                              aria-haspopup="menu"
+                              (click)="toggleCategoryOverflow(group.category.id, $event)"
+                            >
+                              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1.75" />
+                                <circle cx="12" cy="12" r="1.75" />
+                                <circle cx="19" cy="12" r="1.75" />
+                              </svg>
+                            </button>
 
-              @if (group.products.length === 0) {
-                <div class="group-empty">
-                  No products in this category{{ state.searchQuery() ? ' matching your search' : '' }}.
-                </div>
-              } @else {
-                <div class="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Item Name</th>
-                        <th>SKU</th>
-                        <th>Stock</th>
-                        <th class="col-price">Unit Price</th>
-                        <th class="col-actions">Actions</th>
+                            @if (overflowCategoryId() === group.category.id) {
+                              <div class="overflow-menu" role="menu">
+                                <button
+                                  type="button"
+                                  class="overflow-item danger"
+                                  role="menuitem"
+                                  (click)="requestDeleteCategory(group.category)"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            }
+                          </div>
+                        }
+                      </td>
+                    </tr>
+
+                    @if (group.products.length === 0) {
+                      <tr class="group-empty-row">
+                        <td colspan="5" class="group-empty-cell">
+                          No products in this category{{ state.searchQuery() ? ' matching your search' : '' }}.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
+                    } @else {
                       @for (product of group.products; track product.id) {
                         <tr class="data-row">
                           <td class="item-name">{{ product.name }}</td>
                           <td class="item-sku">{{ product.sku }}</td>
-                          <td>
+                          <td [class.live-flash]="state.recentlyUpdatedProductIds().has(product.id)">
                             <div class="stock-stepper">
                               <button
                                 type="button"
                                 class="stepper-btn stepper-minus"
-                                title="Deduct 1"
+                                [attr.aria-label]="'Deduct 1 from ' + product.name"
                                 (click)="adjustStock(product, -1)"
                               >
                                 &minus;
                               </button>
                               <span
                                 class="stepper-count"
-                                [class.low-stock]="product.currentStock <= 5"
+                                [class.low-stock]="product.currentStock > 0 && product.currentStock <= 5"
+                                [class.out-stock]="product.currentStock === 0"
                               >
                                 {{ product.currentStock }}
                               </span>
                               <button
                                 type="button"
                                 class="stepper-btn stepper-plus"
-                                title="Add 1"
+                                [attr.aria-label]="'Add 1 to ' + product.name"
                                 (click)="adjustStock(product, 1)"
                               >
                                 +
@@ -135,13 +238,13 @@ interface CategoryGroup {
                             </div>
                           </td>
                           <td class="price-cell col-price">
-                            {{ product.unitPrice | currency: 'INR' : 'symbol' : '1.2-2' }}
+                            {{ product.unitPrice | inrCurrency }}
                           </td>
                           <td class="col-actions">
                             @if (auth.canManageCatalog()) {
                               <button
                                 type="button"
-                                class="action-link edit-link"
+                                class="action-link"
                                 (click)="state.openEditProductModal(product)"
                               >
                                 Edit
@@ -150,92 +253,166 @@ interface CategoryGroup {
                           </td>
                         </tr>
                       }
-                    </tbody>
-                  </table>
-                </div>
-              }
-            </section>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
           }
-        }
-      </div>
-
-      <div class="right-column">
-        <app-category-sidebar />
-      </div>
+        </section>
+      }
     </div>
+
+    @if (confirmDeleteTarget(); as target) {
+      <div class="confirm-backdrop" (click)="confirmDeleteTarget.set(null)">
+        <div
+          class="confirm-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          (click)="$event.stopPropagation()"
+        >
+          <h3>{{ target.affectedCount > 0 ? 'Cannot delete category' : 'Delete category?' }}</h3>
+          <p>
+            @if (target.affectedCount > 0) {
+              This category has {{ target.affectedCount }}
+              {{ target.affectedCount === 1 ? 'product' : 'products' }}. Move them to another category before deleting.
+            } @else {
+              <strong>{{ target.category.name }}</strong> has 0 products and will be permanently deleted.
+            }
+          </p>
+          <div class="confirm-actions">
+            @if (target.affectedCount > 0) {
+              <button
+                type="button"
+                class="confirm-cancel"
+                (click)="confirmDeleteTarget.set(null)"
+              >
+                Close
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="confirm-cancel"
+                (click)="confirmDeleteTarget.set(null)"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="confirm-delete"
+                (click)="executeDeleteCategory(target.category.id)"
+              >
+                Delete category
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
   `,
   styles: `
-    .categories-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 72%) minmax(260px, 28%);
-      gap: var(--grid-gap);
-      align-items: start;
-    }
-
-    .left-column {
+    .categories-page {
       display: flex;
       flex-direction: column;
       gap: var(--grid-gap);
     }
 
-    .right-column {
-      display: flex;
-      flex-direction: column;
-      gap: var(--grid-gap);
-    }
-
-    .filter-card,
-    .group-card,
-    .empty-card {
-      background-color: var(--surface-white);
-      border: 1px solid var(--border-card);
-      border-radius: var(--card-radius);
-      padding: 20px 24px;
-    }
-
-    .filter-head {
+    .page-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
+      flex-wrap: wrap;
+      gap: 16px;
     }
 
-    .filter-head h2 {
+    .page-header h1 {
       margin: 0;
-      font-size: 17px;
-      font-weight: 700;
     }
 
-    .sub-text {
-      font-size: 12.5px;
+    .page-subtitle {
+      margin: 4px 0 0;
+      font-size: 14px;
       color: var(--text-secondary);
     }
 
-    .refresh-btn {
-      height: 34px;
-      padding: 0 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border-control);
-      background: var(--surface-white);
-      color: var(--text-primary);
-      font-size: 13px;
-      font-weight: 600;
-      display: inline-flex;
+    .page-actions {
+      display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 10px;
+    }
+
+    .btn-primary,
+    .btn-secondary {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-control);
+      font-size: 13.5px;
+      font-weight: 500;
       cursor: pointer;
-      transition: background-color 0.12s ease;
     }
 
-    .refresh-btn svg {
-      width: 14px;
-      height: 14px;
-      color: var(--text-secondary);
+    .btn-primary {
+      border: none;
+      background-color: var(--brand-text);
+      color: var(--text-inverse);
+      font-weight: 600;
     }
 
-    .refresh-btn:hover {
-      background-color: #F4F4F5;
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--brand-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      border: 1px solid var(--border-control);
+      background-color: var(--surface);
+      color: var(--ink);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--surface-subtle);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .table-card,
+    .error-card {
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-container);
+    }
+
+    .error-card {
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      color: var(--danger);
+      background-color: var(--status-danger-bg);
+      border-color: var(--status-danger-border);
+    }
+
+    .error-card p {
+      margin: 0;
+      font-weight: 500;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--line);
     }
 
     .category-pills {
@@ -248,86 +425,57 @@ interface CategoryGroup {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 7px 13px;
-      border-radius: 9999px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-control);
       border: 1px solid var(--border-control);
-      background-color: var(--surface-white);
-      color: var(--text-primary);
+      background-color: var(--surface);
+      color: var(--ink);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
-      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
 
     .pill:hover:not(.active) {
-      background-color: #F4F4F5;
+      background-color: var(--surface-subtle);
     }
 
     .pill.active {
-      background-color: var(--surface-dark);
+      background-color: var(--ink);
       color: var(--text-inverse);
-      border-color: var(--surface-dark);
+      border-color: var(--ink);
     }
 
     .pill-count {
-      padding: 1px 7px;
-      border-radius: 9999px;
+      padding: 1px 6px;
+      border-radius: var(--radius-badge);
+      font-family: var(--font-mono);
       font-size: 11.5px;
       font-variant-numeric: tabular-nums;
-      background-color: #F4F4F5;
-      color: var(--text-secondary);
+      background-color: var(--surface-subtle);
+      color: var(--muted);
     }
 
     .pill.active .pill-count {
-      background-color: #FFFFFF;
-      color: var(--surface-dark);
+      background-color: rgba(255, 255, 255, 0.2);
+      color: var(--text-inverse);
     }
 
-    .group-head {
+    .add-category-form {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--divider);
-      margin-bottom: 6px;
+      gap: 8px;
     }
 
-    .group-title-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .group-head h3 {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
-    }
-
-    .group-badge {
-      padding: 2px 9px;
-      border-radius: 9999px;
-      background-color: #F4F4F5;
-      color: var(--text-secondary);
-      font-size: 12px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .group-units {
-      font-size: 13px;
-      color: var(--text-secondary);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .group-empty,
-    .empty-card {
-      text-align: center;
-      color: var(--text-secondary);
-      font-size: 14px;
-      padding: 28px 16px;
+    .add-category-form input {
+      height: 36px;
+      width: 210px;
+      padding: 0 12px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border-control);
+      background-color: var(--canvas);
+      color: var(--ink);
+      font-size: 13.5px;
     }
 
     .table-wrap {
@@ -337,105 +485,97 @@ interface CategoryGroup {
     table {
       width: 100%;
       border-collapse: collapse;
+      table-layout: fixed;
     }
 
+    .col-w-item { width: 34%; }
+    .col-w-sku { width: 20%; }
+    .col-w-stock { width: 20%; }
+    .col-w-price { width: 16%; }
+    .col-w-actions { width: 10%; }
+
     th {
+      padding: 10px 16px;
+      background-color: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
       text-align: left;
-      font-size: 11.5px;
+      font-size: 14px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary);
-      padding: 10px 8px;
-      border-bottom: 1px solid var(--divider);
+      color: var(--muted);
+      white-space: nowrap;
     }
 
     td {
-      padding: 12px 8px;
-      border-bottom: 1px solid var(--divider);
-      font-size: 14px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line);
+      font-size: 16px;
       vertical-align: middle;
     }
 
-    tbody tr.data-row {
-      transition: background 120ms ease;
+    tr.group-row td {
+      background-color: var(--canvas);
+      padding: 10px 16px;
     }
 
-    tbody tr.data-row:hover {
-      background-color: var(--row-hover);
+    .group-row-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
     }
 
-    tbody tr:last-child td {
-      border-bottom: none;
+    .group-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .group-badge {
+      padding: 1px 7px;
+      border-radius: var(--radius-badge);
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .group-units {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .group-empty-cell,
+    .empty-state {
+      padding: 24px 16px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--muted);
     }
 
     .item-name {
-      font-weight: 600;
+      font-weight: 500;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .item-sku {
-      font-size: 12px;
-      color: #71717A;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .stock-stepper {
-      display: inline-flex;
-      align-items: center;
-      height: 30px;
-      border: 1px solid var(--border-control);
-      border-radius: 8px;
-      background: var(--surface-white);
-      overflow: hidden;
-    }
-
-    .stepper-btn {
-      width: 28px;
-      height: 100%;
-      border: none;
-      background: transparent;
-      color: var(--text-primary);
-      font-size: 15px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: background-color 0.12s ease;
-    }
-
-    .stepper-btn:hover {
-      background-color: #F4F4F5;
-    }
-
-    .stepper-minus {
-      border-right: 1px solid var(--border-control);
-    }
-
-    .stepper-plus {
-      border-left: 1px solid var(--border-control);
-    }
-
-    .stepper-count {
-      width: 38px;
-      text-align: center;
-      font-size: 13.5px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .stepper-count.low-stock {
-      color: var(--surface-orange);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      color: var(--muted);
     }
 
     .col-price {
       text-align: right;
-      padding-right: 32px;
     }
 
     .price-cell {
-      font-weight: 600;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
 
@@ -446,43 +586,39 @@ interface CategoryGroup {
     .action-link {
       border: none;
       background: transparent;
+      color: var(--muted);
       font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
+      font-weight: 500;
       padding: 4px 8px;
-      border-radius: 6px;
-      transition: color 0.12s ease, background-color 0.12s ease;
+      border-radius: var(--radius-badge);
+      cursor: pointer;
     }
 
-    .edit-link {
-      color: #52525B;
-    }
-
-    .edit-link:hover {
-      background-color: #F4F4F5;
-      color: var(--text-primary);
-    }
-
-    @media (max-width: 1024px) {
-      .categories-layout {
-        grid-template-columns: 1fr;
-      }
+    .action-link:hover {
+      background-color: var(--surface-subtle);
+      color: var(--ink);
     }
   `,
 })
 export class CategoriesViewComponent implements OnInit {
-  private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   readonly auth = inject(AuthService);
   readonly state = inject(InventoryStateService);
 
   readonly loading = signal<boolean>(false);
-  readonly allProducts = signal<Product[]>([]);
+  readonly submittingCategory = signal<boolean>(false);
   readonly selectedCategoryId = signal<number | null>(null);
+  readonly overflowCategoryId = signal<number | null>(null);
+  readonly confirmDeleteTarget = signal<DeleteCategoryConfirmation | null>(null);
+  private lastFocusedEl: HTMLElement | null = null;
+
+  newCategoryName = '';
+
+  readonly loadError = computed(() => this.state.productsLoadError());
 
   readonly filteredProducts = computed(() => {
     const q = this.state.searchQuery().trim().toLowerCase();
-    const list = this.allProducts();
+    const list = this.state.products();
     if (!q) {
       return list;
     }
@@ -512,6 +648,26 @@ export class CategoriesViewComponent implements OnInit {
     });
   });
 
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.overflowCategoryId() !== null) {
+      this.overflowCategoryId.set(null);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    const hadOpen =
+      this.overflowCategoryId() !== null ||
+      this.confirmDeleteTarget() !== null;
+    this.overflowCategoryId.set(null);
+    this.confirmDeleteTarget.set(null);
+    if (hadOpen) {
+      this.lastFocusedEl?.focus();
+      this.lastFocusedEl = null;
+    }
+  }
+
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((params) => {
       const raw = params.get('categoryId');
@@ -526,9 +682,10 @@ export class CategoriesViewComponent implements OnInit {
   async loadAllProducts(): Promise<void> {
     this.loading.set(true);
     try {
-      await this.state.refreshCategories();
-      const res = await firstValueFrom(this.api.getProducts('', 100, 0));
-      this.allProducts.set(res.items);
+      await Promise.all([
+        this.state.refreshCategories(),
+        this.state.refreshProducts(),
+      ]);
     } finally {
       this.loading.set(false);
     }
@@ -543,21 +700,49 @@ export class CategoriesViewComponent implements OnInit {
       .length;
   }
 
+  toggleCategoryOverflow(categoryId: number, event: MouseEvent): void {
+    event.stopPropagation();
+    this.lastFocusedEl = event.currentTarget as HTMLElement | null;
+    this.overflowCategoryId.update((id) =>
+      id === categoryId ? null : categoryId,
+    );
+  }
+
+  requestDeleteCategory(category: Category): void {
+    this.overflowCategoryId.set(null);
+    const affectedCount = this.state
+      .products()
+      .filter((p) => p.categoryId === category.id).length;
+    this.confirmDeleteTarget.set({ category, affectedCount });
+  }
+
+  async executeDeleteCategory(categoryId: number): Promise<void> {
+    this.confirmDeleteTarget.set(null);
+    await this.state.deleteCategory(categoryId);
+  }
+
+  async onAddCategory(): Promise<void> {
+    const trimmed = this.newCategoryName.trim();
+    if (!trimmed || this.submittingCategory()) {
+      return;
+    }
+    this.submittingCategory.set(true);
+    try {
+      const ok = await this.state.createCategory(trimmed);
+      if (ok) {
+        this.newCategoryName = '';
+      }
+    } finally {
+      this.submittingCategory.set(false);
+    }
+  }
+
   async adjustStock(product: Product, delta: number): Promise<void> {
     const reason = delta > 0 ? 'RESTOCK' : 'ADJUSTMENT';
-    const ok = await this.state.adjustStock({
+    await this.state.adjustStock({
       productId: product.id,
       delta,
       reason,
     });
-    if (ok) {
-      this.allProducts.update((items) =>
-        items.map((item) =>
-          item.id === product.id
-            ? { ...item, currentStock: item.currentStock + delta }
-            : item,
-        ),
-      );
-    }
   }
 }

@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, HostListener, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ErrorBannerService } from '../../core/services/error-banner.service';
 import { InventoryStateService } from '../../core/services/inventory-state.service';
@@ -68,12 +68,18 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
 
             <label class="field">
               <span>Category</span>
-              <select [(ngModel)]="categoryId" name="categoryId" required>
-                <option [ngValue]="null" disabled>Select a category</option>
-                @for (cat of state.categories(); track cat.id) {
-                  <option [ngValue]="cat.id">{{ cat.name }}</option>
-                }
-              </select>
+              @if (state.categories().length === 0) {
+                <div class="empty-cat-notice">
+                  No categories available. Create a category first before adding a product.
+                </div>
+              } @else {
+                <select [(ngModel)]="categoryId" name="categoryId" required>
+                  <option [ngValue]="null" disabled>Select a category</option>
+                  @for (cat of state.categories(); track cat.id) {
+                    <option [ngValue]="cat.id">{{ cat.name }}</option>
+                  }
+                </select>
+              }
             </label>
 
             <div class="field-row">
@@ -128,7 +134,7 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background-color: rgba(30, 30, 30, 0.45);
+      background-color: rgba(17, 19, 24, 0.45);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -138,11 +144,12 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
 
     .modal-card {
       width: 100%;
-      max-width: 460px;
+      max-width: 540px;
       background-color: var(--surface-white);
-      border-radius: var(--card-radius);
-      padding: 24px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-container);
+      padding: 26px 28px;
+      box-shadow: 0 20px 50px rgba(30, 30, 30, 0.18);
     }
 
     .modal-head {
@@ -155,20 +162,25 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
     .modal-head h2 {
       margin: 0;
       font-size: 19px;
-      font-weight: 700;
+      font-weight: 600;
     }
 
     .close-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: 9999px;
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-control);
       border: none;
-      background: var(--bg-canvas);
-      font-size: 20px;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      font-size: 18px;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+
+    .close-icon:hover {
+      color: var(--text-primary);
     }
 
     .modal-error {
@@ -176,10 +188,10 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background-color: #fef2f2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-      border-radius: 12px;
+      background-color: var(--status-danger-bg);
+      color: var(--status-danger);
+      border: 1px solid var(--status-danger-border);
+      border-radius: var(--radius-control);
       padding: 10px 12px;
       font-size: 13px;
       font-weight: 500;
@@ -189,9 +201,9 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
     .modal-error button {
       border: none;
       background: transparent;
-      color: #991b1b;
+      color: var(--status-danger);
       font-size: 16px;
-      font-weight: 700;
+      font-weight: 600;
       cursor: pointer;
       line-height: 1;
     }
@@ -215,26 +227,37 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
     }
 
     .field span {
-      font-size: 12.5px;
+      font-size: 13.5px;
       font-weight: 600;
       color: var(--text-secondary);
     }
 
     .field input,
     .field select {
-      height: 40px;
-      padding: 0 12px;
-      border-radius: 12px;
-      border: 1px solid var(--divider);
+      height: 44px;
+      padding: 0 13px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border-control);
       background-color: var(--bg-canvas);
-      font-size: 14px;
-      outline: none;
+      font-size: 14.5px;
+      color: var(--text-primary);
     }
 
     .field input:focus,
     .field select:focus {
-      border-color: var(--surface-dark);
+      outline: none;
+      border-color: var(--surface-orange);
       background-color: var(--surface-white);
+    }
+
+    .empty-cat-notice {
+      padding: 10px 12px;
+      border-radius: var(--radius-control);
+      background-color: var(--status-warn-bg);
+      border: 1px solid var(--status-warn-border);
+      color: var(--status-warn);
+      font-size: 12.5px;
+      line-height: 1.45;
     }
 
     .modal-actions {
@@ -247,22 +270,33 @@ import { InventoryStateService } from '../../core/services/inventory-state.servi
     .btn-secondary {
       height: 42px;
       padding: 0 18px;
-      border-radius: 9999px;
-      border: 1px solid var(--divider);
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border-control);
       background: var(--surface-white);
-      font-weight: 600;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 500;
       cursor: pointer;
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-subtle);
     }
 
     .btn-primary {
       height: 42px;
-      padding: 0 22px;
-      border-radius: 9999px;
+      padding: 0 20px;
+      border-radius: var(--radius-control);
       border: none;
-      background: var(--surface-dark);
+      background: var(--brand-text);
       color: var(--text-inverse);
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--brand-hover);
     }
 
     .btn-primary:disabled {
@@ -281,11 +315,20 @@ export class ProductModalComponent {
   categoryId: number | null = null;
   unitPrice = 0;
   initialStock = 0;
+  private lastFocusedEl: HTMLElement | null = null;
+  private wasOpen = false;
 
   constructor() {
     effect(() => {
       const open = this.state.productModalOpen();
       const target = this.state.editingProduct();
+      if (open && !this.wasOpen) {
+        this.lastFocusedEl = document.activeElement as HTMLElement | null;
+      } else if (!open && this.wasOpen) {
+        this.lastFocusedEl?.focus();
+        this.lastFocusedEl = null;
+      }
+      this.wasOpen = open;
       if (!open) {
         return;
       }
@@ -307,6 +350,13 @@ export class ProductModalComponent {
 
   isEdit(): boolean {
     return this.state.editingProduct() !== null;
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.state.productModalOpen()) {
+      this.state.closeProductModal();
+    }
   }
 
   onBackdropMouseDown(event: MouseEvent): void {
